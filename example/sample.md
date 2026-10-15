@@ -43,6 +43,22 @@ flowchart LR
 The resolution algorithm currently reports a fuzzy match without asking for
 confirmation. This will be adressed in the next release.
 
+## PDF export and reopening
+
+Click **Download annotated PDF** to save a PDF with selectable text and native
+highlight comments for open annotations. Addressed and deleted entries are
+excluded from visible comments; annotations without a visible anchor appear in
+an appendix.
+
+The PDF also carries an editable Markdown attachment containing the complete
+annotation JSON, including event history and addressed or deleted entries.
+Choose **Open .md / PDF** or drop the exported PDF onto the editor to restore
+that source and continue reviewing. Export and reopening work locally, offline.
+
+Reopening requires an attached `.md` or `.mdx` file. The editor does not convert
+PDF page text into Markdown or import changes to PDF comments made in another
+reader.
+
 
 ---
 ```json:annotation
@@ -51,6 +67,10 @@ confirmation. This will be adressed in the next release.
   "schemaVersion": "2.0.0",
   "createdAt": "2026-10-15T05:36:08Z",
   "updatedAt": "2026-10-15T05:57:21Z",
+  "editor": {
+    "name": "Simple Annotator",
+    "url": "https://m42e.de/markdown-annotation/"
+  },
   "entries": [
     {
       "id": "eac6f664-8313-46d8-98b4-bb2dc038370a",
