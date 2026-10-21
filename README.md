@@ -225,6 +225,15 @@ Tick **show deleted** in the editor to see deleted annotations again.
 This is deliberate. In a review you want to know what was asked, what was done
 about it, and what was dropped on purpose.
 
+The person or tool handling a request is responsible for marking it addressed.
+The original entry and its events preserve the request and recorded outcome;
+an optional event response can explain the change. If someone rewrites a section
+to satisfy a comment but never marks it addressed, the original passage may
+vanish and leave an active annotation with no reliable match. The format cannot
+infer whether the request was satisfied or the text disappeared for another
+reason. Recovering that missing outcome requires human review. See the
+[process limitation](SPECIFICATION.md#661-process-limitation-unrecorded-completion-informative).
+
 ## For tool builders
 
 If you're writing something that reads or writes these annotations — an

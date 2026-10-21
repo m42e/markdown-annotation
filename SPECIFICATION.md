@@ -869,6 +869,28 @@ rewriting existing ones. The mutable payload fields are `updatedAt`, which
 advances on writes, and the optional `editor` metadata described in section 3. To revise an existing request or its anchors, a writer MUST
 append a new entry with a new `id`.
 
+#### 6.6.1 Process limitation: unrecorded completion (informative)
+
+The review process depends on the person or tool that satisfies a request
+recording an `addressed` event. The original entry and its event history retain
+the request and its recorded outcome even if later edits remove the original
+passage. The event's optional `response` can explain how the request was
+satisfied, especially when a comment leads to a broader rewrite.
+
+For example, a comment may ask for a clearer explanation, and a reviewer may
+rewrite the entire section. If the reviewer does not record an `addressed`
+event, the original selection and context may disappear while the entry remains
+active. The remaining document cannot reliably distinguish a satisfied request
+from an accidental deletion or an unrelated rewrite. Missing text alone is not
+evidence that a comment has been addressed.
+
+Recording completion is the responsibility of the person or tool performing
+the review. An omitted completion event is a gap in that process; the format
+cannot reliably reconstruct the missing outcome. Such entries need human
+review and confirmation before an `addressed` event is appended. The existing
+completion checks in section 6.4 still apply to concrete text edits when their
+recorded result and context provide sufficient evidence.
+
 ## 7. Write and update behavior
 
 Consumers that modify annotations SHOULD preserve the representation selected
