@@ -1,0 +1,20 @@
+{
+  "name": "markdown-annotation",
+  "interface": {
+    "displayName": "Markdown Annotation"
+  },
+  "plugins": [
+    {
+      "name": "markdown-annotator",
+      "source": {
+        "source": "local",
+        "path": "./"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

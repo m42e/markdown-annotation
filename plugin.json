@@ -1,0 +1,7 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "markdown-annotator",
+  "version": "1.0.0",
+  "description": "Review Markdown with a bundled browser editor and hand annotated files back to an agent.",
+  "license": "MIT"
+}

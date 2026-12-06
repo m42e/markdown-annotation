@@ -18,6 +18,23 @@ people and tools can read.
 | [SPECIFICATION.md](SPECIFICATION.md) | The rules: where annotations are stored and how they are found again after edits. |
 | [schema.json](schema.json) | The JSON Schema the annotation payload must satisfy. |
 
+## Install the Agent Plugin
+
+This repository is also an Agent Plugins package. In the ChatGPT desktop app,
+open the repository, choose **Markdown Annotation** in the Plugins Directory,
+and install **markdown-annotator**. From the repository root in Codex CLI, run:
+
+```sh
+codex plugin marketplace add .
+codex plugin add markdown-annotator@markdown-annotation
+```
+
+In a new session, ask “Open the Markdown Annotator editor for `example/sample.md`”
+or “Summarize the open requests in this annotated Markdown file.” The skill
+opens the bundled editor in your browser. Select the document there, then
+download the annotated Markdown or sidecar and give its path back to Codex.
+The editor runs locally with its bundled assets and needs no server or account.
+
 ## Try it in two minutes
 
 The browser editor reads and writes version 2.0.0 payloads. It rejects version
