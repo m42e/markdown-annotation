@@ -1,0 +1,355 @@
+[
+  {
+    "name": "verified revision identifies the first of two identical passages",
+    "body": "# Status\n\nTeam A\nThis shared lead-in is intentionally long. pending This shared closing line is intentionally long.\n\nTeam B\nThis shared lead-in is intentionally long. pending This shared closing line is intentionally long.",
+    "entry": {
+      "operation": "reword",
+      "section": {
+        "heading": "Status"
+      },
+      "value": "ready",
+      "selection": {
+        "text": "pending",
+        "prefix": "This shared lead-in is intentionally long. ",
+        "suffix": " This shared closing line is intentionally long.",
+        "revision": {
+          "sha256": "158e40b35550395e20fbb605f0521a6730ac0701093d2103a73f53a9583fa566",
+          "start": 60,
+          "end": 67
+        }
+      }
+    },
+    "editor": true,
+    "expected": {
+      "state": "exact",
+      "relocated": false,
+      "canApplyUnattended": true,
+      "candidates": [
+        {
+          "purpose": "source",
+          "start": 60,
+          "end": 67
+        }
+      ]
+    }
+  },
+  {
+    "name": "deleting the original passage leaves an exact contextual match for review",
+    "body": "# Status\n\nTeam B\nThis shared lead-in is intentionally long. pending This shared closing line is intentionally long.",
+    "entry": {
+      "operation": "reword",
+      "section": {
+        "heading": "Status"
+      },
+      "value": "ready",
+      "selection": {
+        "text": "pending",
+        "prefix": "This shared lead-in is intentionally long. ",
+        "suffix": " This shared closing line is intentionally long.",
+        "revision": {
+          "sha256": "158e40b35550395e20fbb605f0521a6730ac0701093d2103a73f53a9583fa566",
+          "start": 60,
+          "end": 67
+        }
+      }
+    },
+    "editor": true,
+    "expected": {
+      "state": "exact",
+      "relocated": false,
+      "canApplyUnattended": false,
+      "candidates": [
+        {
+          "purpose": "source",
+          "start": 60,
+          "end": 67
+        }
+      ]
+    }
+  },
+  {
+    "name": "legacy anchors keep repeated literal matches ambiguous",
+    "body": "# Status\n\nTeam A\nThis shared lead-in is intentionally long. pending This shared closing line is intentionally long.\n\nTeam B\nThis shared lead-in is intentionally long. pending This shared closing line is intentionally long.",
+    "entry": {
+      "operation": "reword",
+      "section": {
+        "heading": "Status"
+      },
+      "value": "ready",
+      "selection": {
+        "text": "pending",
+        "prefix": "This shared lead-in is intentionally long. ",
+        "suffix": " This shared closing line is intentionally long."
+      }
+    },
+    "editor": true,
+    "expected": {
+      "state": "ambiguous",
+      "relocated": false,
+      "canApplyUnattended": false,
+      "candidates": [
+        {
+          "purpose": "source",
+          "start": 60,
+          "end": 67
+        },
+        {
+          "purpose": "source",
+          "start": 167,
+          "end": 174
+        }
+      ]
+    }
+  },
+  {
+    "name": "verified digest with wrong start falls back to contextual review",
+    "body": "# Status\n\nTeam B\nThis shared lead-in is intentionally long. pending This shared closing line is intentionally long.",
+    "entry": {
+      "operation": "reword",
+      "section": {
+        "heading": "Status"
+      },
+      "value": "ready",
+      "selection": {
+        "text": "pending",
+        "prefix": "This shared lead-in is intentionally long. ",
+        "suffix": " This shared closing line is intentionally long.",
+        "revision": {
+          "sha256": "c0132b7bc768fe349a6c1849a88cf7765773c803eae703b2f8e181126086d6d0",
+          "start": 0,
+          "end": 7
+        }
+      }
+    },
+    "editor": true,
+    "expected": {
+      "state": "exact",
+      "relocated": false,
+      "canApplyUnattended": false,
+      "candidates": [
+        {
+          "purpose": "source",
+          "start": 60,
+          "end": 67
+        }
+      ]
+    }
+  },
+  {
+    "name": "verified offsets count Unicode code points",
+    "body": "🙂 red",
+    "entry": {
+      "operation": "reword",
+      "section": {
+        "heading": ""
+      },
+      "value": "blue",
+      "selection": {
+        "text": "red",
+        "prefix": "🙂 ",
+        "suffix": "",
+        "revision": {
+          "sha256": "6961536136666685d767a422cdd83c1fff773f27f65a7a30bbf047a8480c8c47",
+          "start": 2,
+          "end": 5
+        }
+      }
+    },
+    "editor": true,
+    "expected": {
+      "state": "exact",
+      "relocated": false,
+      "canApplyUnattended": true,
+      "candidates": [
+        {
+          "purpose": "source",
+          "start": 2,
+          "end": 5
+        }
+      ]
+    }
+  },
+  {
+    "name": "verified comments are read-only",
+    "body": "🙂 red",
+    "entry": {
+      "operation": "comment",
+      "section": {
+        "heading": ""
+      },
+      "comment": "Check the color.",
+      "selection": {
+        "text": "red",
+        "prefix": "🙂 ",
+        "suffix": "",
+        "revision": {
+          "sha256": "6961536136666685d767a422cdd83c1fff773f27f65a7a30bbf047a8480c8c47",
+          "start": 2,
+          "end": 5
+        }
+      }
+    },
+    "editor": true,
+    "expected": {
+      "state": "exact",
+      "relocated": false,
+      "canApplyUnattended": false,
+      "candidates": [
+        {
+          "purpose": "source",
+          "start": 2,
+          "end": 5
+        }
+      ]
+    }
+  },
+  {
+    "name": "applied deletion of the entire body is an empty splice",
+    "body": "",
+    "entry": {
+      "operation": "delete",
+      "section": {
+        "heading": ""
+      },
+      "selection": {
+        "text": "red",
+        "prefix": "",
+        "suffix": ""
+      }
+    },
+    "editor": true,
+    "expected": {
+      "state": "applied",
+      "relocated": false,
+      "canApplyUnattended": false,
+      "candidates": [
+        {
+          "purpose": "completion",
+          "start": 0,
+          "end": 0
+        }
+      ]
+    }
+  },
+  {
+    "name": "literal completion competes with a literal source sharing its context",
+    "body": "This shared lead-in is intentionally long. ready This shared closing line is intentionally long.\n\nThis shared lead-in is intentionally long. pending This shared closing line is intentionally long.",
+    "entry": {
+      "operation": "reword",
+      "section": {
+        "heading": ""
+      },
+      "value": "ready",
+      "selection": {
+        "text": "pending",
+        "prefix": "This shared lead-in is intentionally long. ",
+        "suffix": " This shared closing line is intentionally long."
+      }
+    },
+    "editor": true,
+    "expected": {
+      "state": "ambiguous",
+      "relocated": false,
+      "canApplyUnattended": false,
+      "candidates": [
+        {
+          "purpose": "completion",
+          "start": 43,
+          "end": 48
+        },
+        {
+          "purpose": "source",
+          "start": 141,
+          "end": 148
+        }
+      ]
+    }
+  },
+  {
+    "name": "a moved literal anchor still requires review",
+    "body": "# Done\n\nThis shared lead-in is intentionally long. pending This shared closing line is intentionally long.",
+    "entry": {
+      "operation": "reword",
+      "section": {
+        "heading": "Status"
+      },
+      "value": "ready",
+      "selection": {
+        "text": "pending",
+        "prefix": "This shared lead-in is intentionally long. ",
+        "suffix": " This shared closing line is intentionally long."
+      }
+    },
+    "editor": true,
+    "expected": {
+      "state": "exact",
+      "relocated": true,
+      "canApplyUnattended": false,
+      "candidates": [
+        {
+          "purpose": "source",
+          "start": 51,
+          "end": 58
+        }
+      ]
+    }
+  },
+  {
+    "name": "NFC-only source equality is fuzzy",
+    "body": "café",
+    "entry": {
+      "operation": "reword",
+      "section": {
+        "heading": ""
+      },
+      "value": "tea",
+      "selection": {
+        "text": "café",
+        "prefix": "",
+        "suffix": ""
+      }
+    },
+    "editor": false,
+    "expected": {
+      "state": "fuzzy",
+      "relocated": false,
+      "canApplyUnattended": false,
+      "candidates": [
+        {
+          "purpose": "source",
+          "start": 0,
+          "end": 5
+        }
+      ]
+    }
+  },
+  {
+    "name": "NFC-only completion is evidence for review",
+    "body": "café",
+    "entry": {
+      "operation": "reword",
+      "section": {
+        "heading": ""
+      },
+      "value": "café",
+      "selection": {
+        "text": "tea",
+        "prefix": "",
+        "suffix": ""
+      }
+    },
+    "editor": false,
+    "expected": {
+      "state": "fuzzy",
+      "relocated": false,
+      "canApplyUnattended": false,
+      "candidates": [
+        {
+          "purpose": "completion",
+          "start": 0,
+          "end": 5
+        }
+      ]
+    }
+  }
+]

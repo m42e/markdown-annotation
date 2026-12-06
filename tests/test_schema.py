@@ -71,6 +71,22 @@ class AnnotationSchemaTest(unittest.TestCase):
                        {"name": "Editor", "url": "relative/path"}]:
             self.assertFalse(self.validator.is_valid(dict(document, editor=editor)))
 
+    def test_optional_selection_revision(self):
+        revision = {"sha256": "a" * 64, "start": 2, "end": 6}
+        self.assert_valid(entry("delete", selection={"text": "word", "revision": revision}))
+        self.assert_valid(entry("delete", selection={"text": "word"}))
+        for invalid in (
+            None,
+            {"sha256": "a" * 64, "start": 2},
+            dict(revision, sha256="A" * 64),
+            dict(revision, sha256="a" * 64 + "\n"),
+            dict(revision, start=-1),
+            dict(revision, end=2.5),
+            dict(revision, end=2**53),
+        ):
+            with self.subTest(revision=invalid):
+                self.assert_invalid(entry("delete", selection={"text": "word", "revision": invalid}))
+
     def test_uuid_and_datetime_formats_are_checked(self):
         invalid_id = entry("delete")
         invalid_id["id"] = "not-a-uuid"

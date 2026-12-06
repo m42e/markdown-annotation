@@ -381,7 +381,7 @@ window.extractMarkdownFromPdf = async function (bytes) {
             const ef = spec.lookupMaybe(key('EF'), PDFDict);
             const stream = ef?.lookup(key('UF')) || ef?.lookup(key('F'));
             if (!(stream instanceof PDFRawStream)) continue;
-            const text = new TextDecoder('utf-8', { fatal: true }).decode(decodePDFRawStream(stream).decode());
+            const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(decodePDFRawStream(stream).decode());
             return { name: name.split(/[\\/]/).pop(), text };
         }
         const kids = tree.lookupMaybe(key('Kids'), PDFArray);

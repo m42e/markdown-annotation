@@ -1,6 +1,6 @@
 # Markdown and MDX Annotation Extension Specification
 
-Version 2.0.0
+Version 2.1.0
 
 ## 1. Scope
 
@@ -150,7 +150,7 @@ For recognition, a line is terminated by LF or CRLF; a bare CR does not end a
 line. A blank line contains only spaces or tabs. A separator line contains
 exactly three hyphen-minus characters (`---`) with zero or more spaces or tabs
 before or after them. The separator MUST be outside any fenced code block and
-MUST immediately follow exactly two line-ending sequences, each LF or CRLF.
+MUST immediately follow two framing line-ending sequences, each LF or CRLF.
 These are storage framing: a Consumer MUST exclude these two sequences from the
 searchable Document body. Any earlier trailing whitespace belongs to the
 original Document and MUST be preserved. A Producer MUST append both framing
@@ -218,6 +218,16 @@ line endings equivalently; payload extraction preserves the original body
 bytes. The exact opener, separator context, and final-content requirement keep
 ordinary fenced code examples elsewhere in the Document from being treated as
 annotation metadata.
+
+Before writing or exporting an embedded representation, a writer MUST run
+recognition on the proposed output and verify that it recovers the intended
+payload and exact Document body. This applies to Markdown files and Markdown
+attachments in PDFs. An unclosed code fence in the body can hide the appended
+block. If the check fails, the writer MUST report that embedding failed and
+leave the original intact. It MAY offer a sidecar, or write one when the
+caller explicitly requests it. It MUST NOT insert or change source text to
+make the delimiter recognizable. When the source ends with a bare CR, use
+CRLF for the first framing sequence so the final CR remains part of the body.
 
 ### 4.3 PDF package (optional)
 
@@ -413,6 +423,7 @@ Each entry carries the following anchor data:
 | `selection.prefix` | The *before* context: Document text immediately preceding `selection.text`. |
 | `selection.suffix` | The *after* context: Document text immediately following `selection.text`. |
 | `selection.placement` | For `add`, whether `value` is inserted before or after `selection.text`. |
+| `selection.revision` | Optional source body digest and original selection range. |
 | `value` | For `add` and `reword`, the replacement or inserted text. |
 
 `selection.prefix` and `selection.suffix` SHOULD each contain at least 32 and at
@@ -421,6 +432,16 @@ Document boundary. A Unicode code point is a Unicode scalar value; offsets are
 zero-based, half-open code-point offsets, never UTF-8 byte or UTF-16 code-unit
 offsets. Longer context increases resolution accuracy, and a Producer SHOULD
 NOT omit either field.
+
+A Producer SHOULD record the original selection in `selection.revision` when
+it can hash the source. Its `sha256` is the lowercase 64-digit hexadecimal
+SHA-256 of the UTF-8 bytes of the searchable Document body, excluding the
+embedded block and its framing. Include any byte order mark and preserve all
+line endings and trailing whitespace. Its `start` and `end` are the original
+half-open code-point offsets, bounded by 9,007,199,254,740,991 (2^53 − 1).
+The difference MUST equal the code-point length of `selection.text`, including
+zero for an empty boundary anchor. This constraint is checked in addition to
+JSON Schema. The digest identifies a source revision, independent of authorship.
 
 For an `add` operation, `selection.text` identifies the insertion anchor.
 `selection.placement` MAY be `before` or `after`; if it is absent, `after` is
@@ -588,7 +609,10 @@ candidate. A normalized-only source-anchor match is review-only `fuzzy` with
 contexts is review-only `fuzzy` with `purpose=completion`; human confirmation
 may mark it addressed but MUST NOT apply the edit again. A literal unique
 completion is `applied`, not a source-edit candidate. Any review-only completion
-candidate MUST stop resolution before actionable source matching. The
+candidate MUST stop resolution before contextual source matching. Each result
+MUST also contain a Boolean `canApplyUnattended`. It is true only for a text edit
+with an `exact`, non-relocated match verified against the stored revision and
+range in Stage 0. Otherwise it is false. The
 `relocated` flag MUST be true when a non-empty
 `section.heading` cannot be found, or when a reported match or candidate lies
 outside the candidate region set. For `unmatched`, a missing non-empty heading
@@ -600,21 +624,32 @@ its prefix and suffix context MAY extend beyond it and MUST be checked against
 the surrounding searchable document text. Document-wide stages may report spans
 outside the candidate regions and set `relocated=true`.
 
-For each entry, a Consumer MUST evaluate the following stages in order. Stage 1
-detects whether a proposed correction is already present before later stages
-can identify the original text as an actionable match. This makes repeated
-processing idempotent. A stage that finds ambiguous candidates MUST return
-`ambiguous` and stop; it MUST NOT continue to a weaker stage to select one.
+For each entry, a Consumer MUST evaluate the following stages in order. When
+Stage 0 cannot verify the original selection on its recorded revision, Stage 1
+checks for evidence of completion before the contextual source search. A stage
+that classifies the result as `ambiguous` MUST return it and stop; it MUST NOT
+continue to a weaker stage to select one.
 
-**Stage 0 — Determine the candidate region.**
+**Stage 0 — Determine the candidate region and verify the source revision.**
 Use section 6.2.1 to build the candidate region set. If a non-empty heading is
 not found, use the entire searchable content for matching and set
 `relocated=true`; do not change the result `state`. For an empty heading, use
 the whole searchable content. Whether a found candidate span lies inside the
-candidate regions is determined from that span and handled by Stage 4. Duplicate
+candidate regions is determined by the stage that returns the match. Duplicate
 heading labels produce a set containing every matching region. Deduplicate
 identical match ranges found through overlapping regions before classifying
 them.
+
+If the current digest matches `selection.revision.sha256`, use the recorded
+range to check the selected text and both context fields literally, including
+the Document boundary assertions for empty contexts. If both contexts are
+present and all checks pass, return `exact` for that range. The original range
+identifies the selection even when the same literal pattern appears elsewhere.
+Set `relocated` according to the candidate regions and apply the restrictions on
+`canApplyUnattended` above. If the digest is missing or different, the range is
+out of bounds, or a literal check fails, continue to Stage 1 with
+`canApplyUnattended=false`. The recorded offsets MUST NOT select or break ties
+in the contextual search.
 
 **Stage 1 — Applied-correction detection.**
 Apply section 6.4 to completed patterns whose corrected target span is within
@@ -674,7 +709,7 @@ to `exact` or select it for an edit.
 
 For an `add` whose `selection.text` is empty, skip Stages 3 and 4: an empty
 string is not searched as a source candidate. Only the boundary-anchored checks
-in Stages 1 and 2 may resolve it; otherwise continue to `unmatched` without
+in Stages 0–2 may resolve it; otherwise continue to `unmatched` without
 producing contextual or similarity candidates.
 
 **Stage 4 — Document-wide full-context match and candidate classification.**
@@ -722,11 +757,11 @@ MUST be deterministic for identical inputs.
 
 ### 6.4 Detecting already-applied corrections
 
-Before an actionable source-text match, a Consumer MUST look for the expected
-operation-specific completed pattern. A completion candidate is never an
-arbitrary occurrence of `value`: it must contain the operation's full expected
-outer pattern at one location, including every supplied context component in
-its required position. Context and value are concatenated in the operation's
+Before contextual source matching, a Consumer MUST look for the expected
+operation-specific completed pattern when the original selection could not be
+verified in Stage 0. A completion candidate contains the operation's full
+expected outer pattern at one location, including every supplied context
+component in its required position. Context and value are concatenated in the operation's
 order and normalized once as specified in section 6.2 for candidate discovery.
 
 The operation-specific completed patterns are:
@@ -794,17 +829,18 @@ slices. It is `applied` only at one unique splice point with both contexts
 literally matching.
 
 When a literal applied correction is detected, a Consumer MUST NOT apply it
-again or report it as `unmatched`. Resolution is read-only; detecting completion
-does not itself append an event. A writer MAY persist an `addressed` event
-according to section 6.6 after the correction is confirmed.
+again or report it as `unmatched`. Resolution is read-only. When the result comes
+from contextual evidence alone, a writer MAY persist an `addressed` event only
+after human confirmation. A writer that applies an edit itself MAY record
+`addressed` as part of that operation according to section 6.6.
 
 ### 6.5 Result states
 
 | State | Required behavior |
 | --- | --- |
-| `exact` | Use the resolved range. Automatic application is permitted only when `relocated=false`; a relocated exact match requires human confirmation. |
+| `exact` | Use the resolved range. Automatic application requires `canApplyUnattended=true`. Other exact text edits require human confirmation. |
 | `fuzzy` | For `purpose=source`, report the candidate range and require confirmation before applying. For `purpose=completion`, allow confirmation that it is already addressed; MUST NOT apply the edit again. |
-| `applied` | Treat the entry as already satisfied per section 6.4. |
+| `applied` | Report the matching completed pattern and require confirmation before recording the outcome. |
 | `ambiguous` | Report the ordered candidate ranges and require human review. MUST NOT apply a change or append an `unmatched` event. |
 | `unmatched` | Report that no unique location was found. Do not modify the Document or payload during resolution. |
 
@@ -891,6 +927,17 @@ review and confirmation before an `addressed` event is appended. The existing
 completion checks in section 6.4 still apply to concrete text edits when their
 recorded result and context provide sufficient evidence.
 
+#### 6.6.2 Review handoff (informative)
+
+Pass one current annotated Document or Document-and-sidecar pair between
+reviewers for a single shared history. If reviews were made on independent
+copies, keep those copies as separate records. A coordinator can choose a
+working copy, review the other requests against it, and record accepted
+requests as new entries with current anchors. Retain the originals for their
+event histories. Section 5 governs storage precedence for one Document.
+Combining divergent copies and resolving conflicts between their histories
+requires a separate, explicit merge workflow.
+
 ## 7. Write and update behavior
 
 Consumers that modify annotations SHOULD preserve the representation selected
@@ -911,7 +958,9 @@ by the payload discovery algorithm:
 When creating an embedded payload, a Consumer MUST append it after the
 Document's existing content and MUST ensure that no non-whitespace content
 follows the closing fence. When rewriting a Document, it SHOULD preserve all
-content before the annotation separator byte-for-byte where practical.
+content before the annotation separator byte-for-byte where practical. The
+proposed bytes MUST pass the embedded round-trip check in section 4.2 before
+they are committed.
 
 Before writing, a Consumer MUST reread the Document and every selected payload
 file, repeat discovery and validation, and confirm that each file has the exact
@@ -958,17 +1007,18 @@ the annotation event was persisted and do not try to roll back the Document.
 If the process stops between the two replacements, recovery MUST treat the
 state as the same partial commit. On retry, reread both files and resolve the
 entry again. If section 6.4 finds
-the unique literal completed pattern, treat the edit as already applied and
-MUST NOT apply it again; the writer MAY then append the still-missing event if
-the entry remains active and the requested completion is confirmed. If a
+the unique literal completed pattern, treat it as completion evidence and MUST NOT
+apply the edit again. The writer MAY append the still-missing event if the
+entry remains active and a person confirms the completion. If a
 concurrent update changed the entry or either precondition, stop and report a
 write conflict instead of appending stale state.
 
 Applying a text edit changes the Document but MUST NOT rewrite annotation
 anchors. After each applied edit, a Consumer MUST resolve the remaining active
-entries again against the current Document using their immutable stored
-anchors. Any entry that no longer has a unique, safe resolution requires
-review.
+entries again against the current Document using their immutable stored anchors.
+A change to the original source body invalidates revision verification for any
+remaining entry recorded on that body. Obtain human confirmation for those
+entries before applying them, even if they still resolve exactly.
 
 When applying multiple edits resolved against one Document snapshot, a Consumer
 MUST detect overlapping target ranges before writing. Overlapping ranges,
@@ -1023,8 +1073,11 @@ corresponding locations use `path/to/component.mdx.annotations` and
 
 ## 9. Compatibility and versioning
 
-The extension version in this document and the annotation `schemaVersion` are
-separate version values; both are `2.0.0` for this release. Version 2.0.0 makes
+The extension version is `2.1.0` and the wire `schemaVersion` remains
+`2.0.0`. The optional `selection.revision` field is compatible with existing v2
+payloads. Tools that implement the 2.0 extension can still read the payload,
+but their unattended behavior does not enforce the revision check in this
+specification. Version 2.0.0 made
 breaking changes to the 1.0.0 payload contract, including required operation,
 kind, selection, event, and placement semantics. A Consumer MUST reject a
 `schemaVersion` of `1.0.0` by default, as well as any other unsupported value.
@@ -1045,7 +1098,7 @@ rewriting an annotation payload.
 
 ## 10. Conformance checklist
 
-A Consumer conforms to Markdown Annotation Extension 2.0.0 if it:
+A Consumer conforms to Markdown Annotation Extension 2.1.0 if it:
 
 - derives the sidecar by appending `.annotations` to the Document path;
 - separates structural embedded-block recognition from representation
@@ -1054,11 +1107,13 @@ A Consumer conforms to Markdown Annotation Extension 2.0.0 if it:
 - applies embedded precedence and no-fallback behavior from sections 5 and 8;
 - resolves entry locations using the staged algorithm in section 6.3;
 - excludes the embedded annotation block from anchor matching;
-- detects already-applied corrections per section 6.4 before source-text
-  matching;
-- requires unique, literal source equality of the complete selected span and
-  contexts for `exact`, and of the complete operation-specific pattern for
-  `applied`; normalized-only matches require review;
+- verifies the original revision and range before permitting unattended edits,
+  and checks for completed corrections before contextual source matching;
+- verifies round-trip recognition before writing embedded annotations;
+- requires literal source equality of the complete selected span and contexts
+  for `exact`, either at the verified original range or at one unique contextual
+  match, and of the complete operation-specific pattern for `applied`;
+  normalized-only matches require review;
 - reports ties or partial-context candidates as `ambiguous` for human review;
 - uses deterministic candidate ordering for display only and never to break a
   resolution tie;
@@ -1070,3 +1125,6 @@ A Consumer conforms to Markdown Annotation Extension 2.0.0 if it:
 - checks fresh write preconditions, uses atomic file replacement, and reports
   partial commits and conflicts according to section 7;
 - does not reuse stale edit offsets or automatically apply overlapping edits.
+
+[Conformance fixtures](tests/fixtures/README.md) give the expected states,
+ranges, completion evidence, and write decisions for representative inputs.

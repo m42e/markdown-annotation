@@ -1,0 +1,37 @@
+[
+  {
+    "name": "empty body",
+    "body": "",
+    "canEmbed": true
+  },
+  {
+    "name": "CRLF and trailing blank line",
+    "body": "# Review\r\n\r\nText.\r\n",
+    "canEmbed": true
+  },
+  {
+    "name": "leading BOM and trailing bare CR",
+    "body": "﻿# Review\n\nDraft\r",
+    "canEmbed": true
+  },
+  {
+    "name": "closed outer fence",
+    "body": "# Review\n\n~~~text\nexample\n~~~",
+    "canEmbed": true
+  },
+  {
+    "name": "unclosed outer tilde fence",
+    "body": "# Review\n\n~~~text\nexample",
+    "canEmbed": false
+  },
+  {
+    "name": "unclosed outer backtick fence",
+    "body": "# Review\n\n````text\nexample",
+    "canEmbed": false
+  },
+  {
+    "name": "unclosed annotation candidate in draft",
+    "body": "# Review\n\n---\n```json:annotation\n{\"unfinished\": true",
+    "canEmbed": false
+  }
+]

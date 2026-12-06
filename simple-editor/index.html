@@ -672,14 +672,14 @@ reader.
     <script src="lib/fontkit.umd.js"></script>
     <script src="lib/pdf-font.js"></script>
     <script src="lib/pdf-font-styles.js"></script>
-    <script src="pdf-export.js?v=3"></script>
+    <script src="pdf-export.js?v=4"></script>
     <script>
         'use strict';
 
         const SCHEMA_URL = 'urn:markdown-annotation:document-comments:2.0.0';
         const SCHEMA_VERSION = '2.0.0';
         const EDITOR = { name: 'Simple Annotator', url: 'https://m42e.de/markdown-annotation/' };
-        const CTX = 96;              // characters of prefix/suffix context captured per entry
+        const CTX = 96;              // Unicode code points of prefix/suffix context per entry
         const FUZZY_THRESHOLD = 0.8;
         const STORE_KEY = 'markdown-annotator:v2';
 
@@ -697,6 +697,8 @@ reader.
         const state = {
             docName: 'sample.md',
             body: '',            // markdown source without the embedded annotation block
+            bodySha256: null,
+            bodyDigest: null,
             payload: null,
             headings: [],
             spans: [],
@@ -729,13 +731,13 @@ reader.
 
         // Recognize the final storage block without parsing its JSON first.
         function splitDocument(text) {
-            const lines = [...text.matchAll(/[^\r\n]*(?:\r?\n|$)/g)].filter(m => m[0]);
+            const lines = text.match(/[^\n]*\n|[^\n]+$/g) || [];
             let offset = 0, fence = null, candidate = null, found = null;
             for (let i = 0; i < lines.length; i++) {
-                const line = lines[i][0], content = line.replace(/\r?\n$/, '');
+                const line = lines[i], content = line.replace(/\r?\n$/, '');
                 if (candidate) {
                     if (/^[ \t]*```[ \t]*$/.test(content)) {
-                        if (text.slice(offset + line.length).trim() === '') found = {
+                        if (/^\p{White_Space}*$/u.test(text.slice(offset + line.length))) found = {
                             body: text.slice(0, candidate.start), raw: text.slice(candidate.payloadStart, offset)
                         };
                         candidate = null;
@@ -748,13 +750,13 @@ reader.
                         && /(?:\r?\n){2}$/.test(preceding);
                     if (separator) {
                         let j = i + 1, opening = offset + line.length;
-                        while (j < lines.length && /^[ \t]*$/.test(lines[j][0].replace(/\r?\n$/, ''))) {
-                            opening += lines[j++][0].length;
+                        while (j < lines.length && /^[ \t]*$/.test(lines[j].replace(/\r?\n$/, ''))) {
+                            opening += lines[j++].length;
                         }
-                        if (j < lines.length && lines[j][0].replace(/\r?\n$/, '') === '```json:annotation'
-                            && /\r?\n$/.test(lines[j][0])) {
+                        if (j < lines.length && lines[j].replace(/\r?\n$/, '') === '```json:annotation'
+                            && /\r?\n$/.test(lines[j])) {
                             candidate = {start: offset - preceding.match(/(?:\r?\n){2}$/)[0].length,
-                                payloadStart: opening + lines[j][0].length};
+                                payloadStart: opening + lines[j].length};
                             i = j;
                             offset = candidate.payloadStart;
                             continue;
@@ -770,9 +772,15 @@ reader.
         }
 
         function buildDocument(body, payload) {
-            const newline = body.includes('\r\n') ? '\r\n' : '\n';
-            return body + newline + newline + '---' + newline + '```json:annotation' + newline
-                + JSON.stringify(payload, null, 2) + newline + '```' + newline;
+            // CRLF framing keeps a final bare CR in the body instead of absorbing it.
+            const newline = body.includes('\r\n') || body.endsWith('\r') ? '\r\n' : '\n';
+            const json = JSON.stringify(payload, null, 2);
+            const markdown = body + newline + newline + '---' + newline + '```json:annotation' + newline
+                + json + newline + '```' + newline;
+            const roundTrip = splitDocument(markdown);
+            if (roundTrip.body !== body || roundTrip.raw !== json + newline)
+                throw new Error('Annotations cannot be embedded in this Markdown. Save a .annotations sidecar with the original file.');
+            return markdown;
         }
 
         function emptyPayload() {
@@ -814,6 +822,14 @@ reader.
                         (typeof sel.prefix !== 'string' || typeof sel.suffix !== 'string' ||
                             (sel.prefix !== '' && sel.suffix !== '')))) errors.push(label + ' has invalid boundary anchor');
                     if ('placement' in sel && (e.operation !== 'add' || !['before','after'].includes(sel.placement))) errors.push(label + ' has invalid placement');
+                    if ('revision' in sel) {
+                        const rev = sel.revision;
+                        if (!object(rev) || typeof rev.sha256 !== 'string'
+                            || rev.sha256.length !== 64 || !/^[0-9a-f]{64}$/.test(rev.sha256)
+                            || !Number.isSafeInteger(rev.start) || !Number.isSafeInteger(rev.end)
+                            || rev.start < 0 || rev.end - rev.start !== [...sel.text].length)
+                            errors.push(label + ' has invalid selection revision');
+                    }
                 }
                 if (e.operation === 'comment' && (typeof e.comment !== 'string' || !e.comment || 'value' in e)) errors.push(label + ' has invalid comment');
                 if (e.operation !== 'comment' && 'comment' in e && (typeof e.comment !== 'string' || !e.comment)) errors.push(label + ' has invalid optional comment');
@@ -1049,11 +1065,17 @@ reader.
         }
 
         function makeSelection(start, end) {
-            return {
-                text: state.body.slice(start, end),
-                prefix: state.body.slice(Math.max(0, start - CTX), start),
-                suffix: state.body.slice(end, Math.min(state.body.length, end + CTX))
+            const before = [...state.body.slice(0, start)];
+            const text = state.body.slice(start, end);
+            const selection = {
+                text,
+                prefix: before.slice(-CTX).join(''),
+                suffix: [...state.body.slice(end)].slice(0, CTX).join('')
             };
+            if (state.bodySha256) selection.revision = {
+                sha256: state.bodySha256, start: before.length, end: before.length + [...text].length
+            };
+            return selection;
         }
 
         function findAll(haystack, needle, from, to) {
@@ -1100,12 +1122,16 @@ reader.
             const missing = !!label && !regions.length;
             const inside = (start, end) => !label || missing || regions.some(h => h.start <= start && end <= h.end);
             const relocated = (start, end) => missing || !inside(start, end);
-            const result = (stateName, candidates = [], purpose = 'source') => ({
-                state: stateName, relocated: candidates.some(c => relocated(c.start, c.end)) || missing,
-                purpose, candidates, start: candidates[0]?.start, end: candidates[0]?.end
-            });
+            const result = (stateName, candidates = [], purpose = 'source', verifiedRevision = false) => {
+                const moved = candidates.some(c => relocated(c.start, c.end)) || missing;
+                return {
+                    state: stateName, relocated: moved, purpose, candidates,
+                    start: candidates[0]?.start, end: candidates[0]?.end,
+                    canApplyUnattended: verifiedRevision && !moved && entry.operation !== 'comment'
+                };
+            };
             const literal = (pattern, targetOffset, targetLength) => {
-                if (!pattern) return [];
+                if (!pattern) return body === '' ? [{ start: 0, end: 0 }] : [];
                 return findAll(body, pattern, 0, body.length).map(at => ({
                     start: at + targetOffset, end: at + targetOffset + targetLength
                 })).filter(c => (sel.prefix !== '' || c.start - targetOffset === 0)
@@ -1113,6 +1139,19 @@ reader.
             };
             const prefix = sel.prefix, suffix = sel.suffix;
             const complete = typeof prefix === 'string' && typeof suffix === 'string';
+            const revision = sel.revision;
+            if (complete && revision && revision.sha256 === state.bodySha256) {
+                const points = [...body];
+                if (revision.end <= points.length) {
+                    const start = points.slice(0, revision.start).join('').length;
+                    const end = start + sel.text.length;
+                    const outerStart = start - prefix.length, outerEnd = end + suffix.length;
+                    if (outerStart >= 0 && outerEnd <= body.length
+                        && (prefix !== '' || start === 0) && (suffix !== '' || end === body.length)
+                        && body.slice(outerStart, outerEnd) === prefix + sel.text + suffix)
+                        return result('exact', [{ start, end }], 'source', true);
+                }
+            }
             if (complete && entry.operation !== 'comment') {
                 const value = entry.value || '';
                 let pattern, offset, length = value.length;
@@ -1121,13 +1160,18 @@ reader.
                 else if (sel.placement === 'before') { pattern = prefix + value + sel.text + suffix; offset = prefix.length; }
                 else { pattern = prefix + sel.text + value + suffix; offset = prefix.length + sel.text.length; }
                 const matches = literal(pattern, offset, length);
-                if (matches.length > 1) return result('ambiguous', matches, 'completion');
-                if (matches.length === 1) return result('applied', matches, 'completion');
+                if (matches.length) {
+                    const source = literal(prefix + sel.text + suffix, prefix.length, sel.text.length);
+                    if (source.length || matches.length > 1) return result('ambiguous', [
+                        ...matches.map(hit => ({ ...hit, purpose: 'completion' })),
+                        ...source.map(hit => ({ ...hit, purpose: 'source' }))
+                    ], 'completion');
+                    return result('applied', matches, 'completion');
+                }
             }
             if (complete) {
                 const pattern = prefix + sel.text + suffix;
-                let matches = literal(pattern, prefix.length, sel.text.length);
-                if (!pattern && entry.operation === 'add' && body === '') matches = [{start: 0, end: 0}];
+                const matches = literal(pattern, prefix.length, sel.text.length);
                 if (matches.length > 1) return result('ambiguous', matches);
                 if (matches.length === 1) return result('exact', matches);
             }
@@ -1273,6 +1317,8 @@ reader.
                     '<div class="row"><span class="badge op-' + entry.operation + '">' + entry.operation + '</span>',
                     '<span class="badge state-' + conf + '">' + conf + '</span>',
                     (r && r.relocated ? '<span class="badge">relocated</span>' : '') +
+                    (r?.state === 'exact' && entry.operation !== 'comment' && !r.canApplyUnattended
+                        ? '<span class="badge">review required</span>' : '') +
                     '<span class="meta">' + (entry.section && entry.section.heading ? escapeHtml(entry.section.heading) : 'document') + '</span></div>'
                 ];
                 if (entry.selection && entry.selection.text)
@@ -1311,7 +1357,11 @@ reader.
                 if (start === null || s < start) start = s;
                 if (end === null || e > end) end = e;
             }
-            return start === null || end <= start ? null : { start, end };
+            if (start === null || end <= start) return null;
+            // Keep selection boundaries between Unicode code points.
+            if (/[\uDC00-\uDFFF]/u.test(state.body.charAt(start))) start--;
+            if (/[\uDC00-\uDFFF]/u.test(state.body.charAt(end))) end++;
+            return { start, end };
         }
 
         /* ------------------------------------------------------------- mutation */
@@ -1368,13 +1418,19 @@ reader.
             (document.getElementById('fValue') || document.getElementById('fComment')).focus();
 
             document.getElementById('fCancel').onclick = closeForm;
-            document.getElementById('fSave').onclick = () => {
+            document.getElementById('fSave').onclick = async ev => {
+                const pending = state.pending;
+                const button = ev.currentTarget;
                 const comment = document.getElementById('fComment').value.trim();
                 const valueEl = document.getElementById('fValue');
                 if (operation === 'comment' && !comment) { setStatus('A comment is required.', true); return; }
                 if (needsValue && !valueEl.value) { setStatus('A replacement or insertion value is required.', true); return; }
-                addEntry({ operation, start, end, comment, value: valueEl ? valueEl.value : undefined,
-                    placement: operation === 'add' ? document.getElementById('fPlacement').value : undefined });
+                const value = valueEl?.value;
+                const placement = operation === 'add' ? document.getElementById('fPlacement').value : undefined;
+                button.disabled = true;
+                await state.bodyDigest;
+                if (state.pending !== pending) return;
+                addEntry({ operation, start, end, comment, value, placement });
                 closeForm();
             };
         }
@@ -1397,6 +1453,21 @@ reader.
             }
         }
 
+        function setDocumentBody(body) {
+            state.body = body;
+            state.bodySha256 = null;
+            const digest = crypto.subtle?.digest('SHA-256', new TextEncoder().encode(body));
+            const ready = Promise.resolve(digest).then(bytes => {
+                if (!bytes || state.bodyDigest !== ready) return;
+                state.bodySha256 = Array.from(new Uint8Array(bytes),
+                    byte => byte.toString(16).padStart(2, '0')).join('');
+                resolveAll();
+                paintHighlights();
+                renderList();
+            }, () => {});
+            state.bodyDigest = ready;
+        }
+
         function restore() {
             try {
                 const raw = localStorage.getItem(STORE_KEY);
@@ -1406,7 +1477,7 @@ reader.
                 const errors = validatePayload(saved.payload);
                 if (errors.length) return false;
                 state.docName = saved.docName || 'document.md';
-                state.body = saved.body;
+                setDocumentBody(saved.body);
                 state.payload = saved.payload;
                 state.embedded = !!saved.embedded;
                 return true;
@@ -1444,7 +1515,7 @@ reader.
             }
             state.docName = name;
             state.embedded = raw !== null;
-            state.body = body;
+            setDocumentBody(body);
             state.payload = payload;
             state.activeId = null;
             closeForm();
@@ -1459,7 +1530,8 @@ reader.
                     const attachment = await extractMarkdownFromPdf(await file.arrayBuffer());
                     loadMarkdown(attachment.name, attachment.text);
                 } else {
-                    loadMarkdown(file.name, await file.text());
+                    const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(await file.arrayBuffer());
+                    loadMarkdown(file.name, text);
                 }
             } catch (err) {
                 setStatus('Could not open document: ' + err.message, true);
@@ -1571,9 +1643,12 @@ reader.
         };
 
         document.getElementById('btnSaveMd').onclick = () => {
-            state.payload.editor = { ...EDITOR };
-            state.payload.updatedAt = nowIso();
-            download(state.docName, buildDocument(state.body, state.payload), 'text/markdown');
+            try {
+                const payload = { ...state.payload, editor: { ...EDITOR }, updatedAt: nowIso() };
+                download(state.docName, buildDocument(state.body, payload), 'text/markdown');
+            } catch (err) {
+                setStatus(err.message, true);
+            }
         };
 
         document.getElementById('btnSavePdf').onclick = async ev => {
@@ -1581,15 +1656,19 @@ reader.
             button.disabled = true;
             setStatus('Generating PDF…');
             try {
-                await state.diagramsReady;
-                resolveAll();
+                const revision = state.bodyDigest;
+                await Promise.all([state.diagramsReady, revision]);
+                if (revision !== state.bodyDigest) throw new Error('The open document changed. Try exporting again.');
                 const payload = { ...state.payload, editor: { ...EDITOR }, updatedAt: nowIso() };
+                const markdown = buildDocument(state.body, payload);
+                const name = state.docName;
+                resolveAll();
                 const bytes = await exportAnnotatedPdf({
                     view: el.view.cloneNode(true), entries: state.payload.entries.filter(e => !isDeleted(e) && !isAddressed(e)),
-                    resolved: state.resolved, title: state.docName,
-                    markdown: buildDocument(state.body, payload), markdownName: state.docName
+                    resolved: state.resolved, title: name,
+                    markdown, markdownName: name
                 });
-                download(state.docName.replace(/\.(md|mdx)$/i, '') + '.annotated.pdf', bytes, 'application/pdf');
+                download(name.replace(/\.(md|mdx)$/i, '') + '.annotated.pdf', bytes, 'application/pdf');
                 setStatus('Annotated PDF downloaded.');
             } catch (err) {
                 setStatus('PDF export failed: ' + err.message, true);

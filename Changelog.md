@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.1.0
+
+- Record optional SHA-256 source revisions and original selection offsets.
+  Unattended application requires verification against that revision.
+- Verify that embedded Markdown and PDF attachments round-trip before saving.
+- Document review handoff for independent copies and add conformance fixtures.
+- Keep the payload schema version at 2.0.0.
+
 ## 2.0.0 — 2026-10-10
 
 This release makes breaking changes to the annotation payload contract.

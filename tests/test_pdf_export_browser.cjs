@@ -75,8 +75,35 @@ const path = require('path');
         });
         if (result.images < 1 || result.anchors !== 2 || !result.fallbackAnchored)
             throw Error('Diagram image, table/source annotations, or source fallback failed: ' + JSON.stringify(result));
+        const draft = '\uFEFF# Draft\n\n🙂 word\r';
+        await page.locator('#fileMd').setInputFiles({
+            name: 'draft.md', mimeType: 'text/markdown', buffer: Buffer.from(draft)
+        });
+        await page.waitForFunction(() => state.docName === 'draft.md');
+        await page.evaluate(() => {
+            const start = state.body.indexOf('word');
+            openForm('reword', start, start + 4);
+        });
+        await page.locator('#fValue').fill('phrase');
+        await page.getByRole('button', { name: 'Save annotation' }).click();
+        await page.waitForFunction(() => state.payload.entries[0]?.selection.revision);
+        const draftDownload = page.waitForEvent('download');
+        await page.getByRole('button', { name: 'Download annotated PDF' }).click();
+        const draftPdf = require('fs').readFileSync(await (await draftDownload).path());
+        await page.locator('#fileMd').setInputFiles({
+            name: 'draft.pdf', mimeType: 'application/pdf', buffer: draftPdf
+        });
+        await page.waitForFunction(() => state.embedded && state.docName === 'draft.md');
+        const restoredDraft = await page.evaluate(async () => {
+            await state.bodyDigest;
+            const entry = state.payload.entries[0];
+            return { body: state.body, verified: state.resolved.get(entry.id).canApplyUnattended };
+        });
+        if (restoredDraft.body !== draft || !restoredDraft.verified)
+            throw Error('PDF reopening changed the exact source revision');
+
         if (errors.length || requests.length) throw Error(JSON.stringify({ errors, requests }));
-        console.log('PASS: offline file:// download, Mermaid image, table/source native annotations, source fallback, no network requests or page errors');
+        console.log('PASS: offline file:// download, Mermaid image, table/source native annotations, source fallback, revision round trip, no network requests or page errors');
     } finally {
         await browser.close();
     }

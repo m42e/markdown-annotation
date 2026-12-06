@@ -161,7 +161,11 @@ Component.mdx    ->  Component.mdx.annotations
 ```
 
 Use this when the document itself must stay untouched. If both exist, the
-embedded block wins and the mismatch is reported — never silently merged.
+embedded block wins and the mismatch is reported — never silently merged. If the editor cannot
+embed the payload without changing the source, for example when the draft
+ends in an unclosed code fence, it reports the error. Use **Save .annotations**
+with the original Markdown. Annotated PDF export also requires an embeddable
+source attachment.
 
 Payloads may include optional `editor` application metadata: a required `name`,
 an optional `version`, and an optional homepage or repository `url`. The simple
@@ -177,12 +181,17 @@ the document has moved on. Line numbers break immediately. So each entry
 records what it points at, plus the text just before and just after it, plus the
 heading it lived under.
 
-Before looking for text to change, a consumer checks whether the requested
-result is already present at the original contextual location. If the paragraph
+New annotations can record a SHA-256 digest of the original Markdown body and
+the original selection offsets. A matching digest and literal source at those
+offsets identify the selection even when the passage is repeated. The browser
+records this information when Web Crypto is available.
+
+If the original selection cannot be verified on its saved revision, a consumer
+checks whether the requested result is present at the recorded contextual
+location. If the paragraph
 has moved to another section and the correction is not found there, it checks
-the full document using the same context. These checks make applying the same
-annotation repeatedly safe, even if the old wording still appears elsewhere.
-If the change is not already present, the consumer looks for the selected text,
+the full document using the same context. An already-completed pattern is shown
+for confirmation. Otherwise the consumer looks for the selected text,
 first in its original section and then across the document. The selected text
 must fit within its candidate section, while before/after context can cross
 section boundaries. An empty section heading means the whole document; producers
@@ -190,19 +199,19 @@ use it when no one heading contains the full selection:
 
 ```mermaid
 flowchart TD
-  A[Check correction in original section] --> B[Check correction across document]
-  B --> C[Find one full-context match]
-  C --> D[Exact; relocation is a separate flag]
-  B --> E[Repeated or partial-context matches: human review]
-  C --> F[No full-context match: contextual and fuzzy candidates]
-  F --> G[Ambiguous or fuzzy: human review]
-  F --> H[Unmatched - reported, never discarded]
+  A[Verify source revision and original selection] -->|Verified| B[Exact at original offsets]
+  A -->|Unverified| C[Look for the completed correction]
+  C -->|Evidence found| D[Review completion evidence]
+  C -->|No evidence found| E[Find contextual source candidates]
+  E --> F[Exact, fuzzy, or ambiguous match for review]
+  E --> G[Unmatched annotation]
 ```
 
 If someone already fixed the typo, the original text is gone — but that's
 success, not failure. The tool checks whether the suggested result is now
-sitting at the recorded contextual location and marks the entry as handled.
-An old occurrence elsewhere in the document does not stop this check.
+sitting at the recorded contextual location and presents the evidence for
+confirmation. An old occurrence with different context does not stop this
+check.
 
 Every result has one state: `exact`, `fuzzy`, `applied`, `ambiguous`, or
 `unmatched`. A separate Boolean `relocated` reports whether the saved section
@@ -210,9 +219,12 @@ could not constrain the result; it does not replace or change the state. One
 literal source equality of the selected text and complete contexts is required
 for `exact`. Normalized-only matches require review. Repeated or partial-context
 candidates are `ambiguous` and need human review; `fuzzy` candidates also need
-confirmation. A source candidate may be applied only after review; a completion
-candidate may be confirmed as already handled and must never be applied again.
-Only an exact result with `relocated=false` is safe to apply unattended.
+confirmation. A completion candidate can be confirmed as already handled.
+A conforming automation tool may apply a text edit unattended only if the
+literal selection and its contexts are verified at the original offsets on the
+recorded source revision, with `relocated=false`. An exact contextual match
+requires confirmation after any change to the Markdown body. Existing entries
+without revision data remain readable and require the same confirmation.
 
 ## Nothing is ever thrown away
 
@@ -234,6 +246,15 @@ infer whether the request was satisfied or the text disappeared for another
 reason. Recovering that missing outcome requires human review. See the
 [process limitation](SPECIFICATION.md#661-process-limitation-unrecorded-completion-informative).
 
+## Hand off a review
+
+Pass one current annotated file between reviewers. For sidecar reviews, hand
+off the Markdown and its sidecar together. If reviewers worked on independent
+copies, keep those copies as separate records. A coordinator can choose a
+working copy, review the requests from the others, and enter the ones they
+want to carry forward against the current text. Each original keeps its event
+history.
+
 ## For tool builders
 
 If you're writing something that reads or writes these annotations — an
@@ -245,15 +266,19 @@ normative, with a conformance checklist at the end. The short version:
   explicitly requested.
 - Run the schema contract checks with `python3 -m unittest discover -s tests`
   (requires the Python `jsonschema[format]` package extra).
+- Use the [conformance fixtures](tests/fixtures/README.md) to check resolver
+  and writer behavior. Run the browser editor's covered cases with
+  `node --test tests/test_annotation_contract.cjs`.
 - Treat the payload as data. Never execute or render values from it.
 - Preserve properties you don't understand when rewriting.
 - Don't fall back to the sidecar when an embedded block is broken. Report it.
 
 ## Status
 
-Specification version 2.0.0, schema version 2.0.0. The editor in
+Specification version 2.1.0, schema version 2.0.0. The editor in
 [simple-editor/](simple-editor/index.html) creates and loads v2 payloads and
 keeps everything on your machine. It is a review playground, not a fully
 conforming v2 consumer: it does not implement the complete normalization and
 heading-resolution algorithm, duplicate JSON-key detection, or automatic
-sidecar discovery. Use a conforming consumer for unattended edits.
+sidecar discovery. Use a consumer that implements the 2.1 revision check for
+unattended edits.
