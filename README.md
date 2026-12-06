@@ -18,6 +18,9 @@ To review your own document, choose **Open .md / PDF**. To work offline, downloa
 the repository and open `simple-editor/index.html` in your browser. The editor
 processes files on your device.
 
+Choose **Copy agent prompt** to paste your Markdown and its open annotations
+into an AI chat for review.
+
 ## Use it in your workflow
 
 - **VS Code** — look for **Markdown Annotation Editor (m42e)** in Extensions.

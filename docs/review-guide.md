@@ -19,6 +19,14 @@ previously exported `.pdf` onto the page. Drag a
 browser local storage, so a reload won't lose it; **Reset storage** clears it and
 brings back the sample.
 
+## Send a review to an AI agent
+
+In the browser editor, choose **Copy agent prompt** and paste it into your AI
+chat. The prompt includes the full Markdown source and open annotations, with
+instructions to apply clear edits, respond to comments, and flag uncertain
+matches. If automatic copying is unavailable, the editor opens a dialog with
+the prompt selected for manual copying.
+
 ## Install the Agent Plugin
 
 This repository is also an Agent Plugins package. In the ChatGPT desktop app,

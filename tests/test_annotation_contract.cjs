@@ -68,6 +68,50 @@ test('annotations created in the editor store revision and Unicode offsets', asy
     });
 });
 
+test('copy agent prompt includes the source and open annotations without changing the draft', async () => {
+    const { context, elements } = editor();
+    const source = '# Review\n\n🙂 red\n';
+    const selection = { text: 'red', prefix: '🙂 ', suffix: '\n' };
+    const open = {
+        id: 'open', operation: 'reword', selection, value: 'blue\n```',
+        events: [{ type: 'created' }]
+    };
+    const addressed = { ...open, id: 'addressed', events: [{ type: 'addressed' }] };
+    const deleted = { ...open, id: 'deleted', events: [{ type: 'deleted' }] };
+    const reopened = { ...open, id: 'reopened', events: [{ type: 'addressed' }, { type: 'submitted' }] };
+    context.source = source;
+    context.entries = [open, addressed, deleted, reopened];
+    let copied;
+    context.navigator = { clipboard: { async writeText(text) { copied = text; } } };
+    const original = vm.runInContext(
+        'state.docName = "review.md"; state.body = source; state.payload = emptyPayload();' +
+        'state.payload.entries = entries; JSON.stringify(state.payload);', context);
+
+    await elements.get('btnCopyPrompt').onclick();
+    assert.match(copied, /return the revised Markdown/);
+    assert.deepEqual(JSON.parse(copied.split('\n\n')[1]), {
+        filename: 'review.md', markdown: source, annotations: [open, reopened]
+    });
+    assert.equal(elements.get('status').textContent, 'Agent prompt copied.');
+    assert.equal(vm.runInContext('JSON.stringify(state.payload)', context), original);
+
+    const dialog = context.document.getElementById('promptDialog');
+    const textarea = context.document.getElementById('promptText');
+    dialog.showModal = () => { dialog.open = true; };
+    textarea.focus = () => {};
+    textarea.select = () => { textarea.selected = true; };
+    context.navigator.clipboard.writeText = async () => { throw new Error('Permission denied'); };
+    await elements.get('btnCopyPrompt').onclick();
+    assert.equal(dialog.open, true);
+    assert.equal(textarea.value, copied);
+    assert.equal(textarea.selected, true);
+
+    vm.runInContext('state.payload.entries = [];', context);
+    context.navigator.clipboard.writeText = () => assert.fail('Unexpected clipboard write');
+    await elements.get('btnCopyPrompt').onclick();
+    assert.match(elements.get('status').textContent, /no open annotations/);
+});
+
 for (const fixture of embeddedCases) {
     test('embedded write: ' + fixture.name, async () => {
         const { context, elements, downloads } = editor();
