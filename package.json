@@ -1,0 +1,47 @@
+{
+  "name": "markdown-annotator",
+  "displayName": "Markdown Annotator",
+  "description": "Open Markdown files in the Markdown Annotator editor inside VS Code.",
+  "version": "1.0.0",
+  "publisher": "m42e",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/m42e/markdown-annotation.git"
+  },
+  "engines": { "vscode": "^1.85.0" },
+  "categories": ["Other"],
+  "main": "./vscode-extension/extension.cjs",
+  "capabilities": {
+    "untrustedWorkspaces": { "supported": true }
+  },
+  "contributes": {
+    "customEditors": [
+      {
+        "viewType": "markdownAnnotator.review",
+        "displayName": "Markdown Annotator",
+        "selector": [
+          { "filenamePattern": "*.[mM][dD]" },
+          { "filenamePattern": "*.[mM][dD][xX]" },
+          { "filenamePattern": "*.[mM][aA][rR][kK][dD][oO][wW][nN]" }
+        ],
+        "priority": "option"
+      }
+    ],
+    "commands": [
+      {
+        "command": "markdownAnnotator.open",
+        "title": "Open in Markdown Annotator"
+      }
+    ],
+    "menus": {
+      "explorer/context": [
+        {
+          "command": "markdownAnnotator.open",
+          "when": "resourceExtname =~ /^\\.(md|mdx|markdown)$/i",
+          "group": "navigation"
+        }
+      ]
+    }
+  }
+}

@@ -682,6 +682,7 @@ reader.
         const CTX = 96;              // Unicode code points of prefix/suffix context per entry
         const FUZZY_THRESHOLD = 0.8;
         const STORE_KEY = 'markdown-annotator:v2';
+        const vscode = typeof acquireVsCodeApi === 'function' ? acquireVsCodeApi() : null;
 
         const el = {
             view: document.getElementById('view'),
@@ -1444,6 +1445,7 @@ reader.
         /* ------------------------------------------------------------ persistence */
 
         function persist() {
+            if (vscode) return;
             try {
                 localStorage.setItem(STORE_KEY, JSON.stringify({
                     docName: state.docName, body: state.body, payload: state.payload, embedded: state.embedded
@@ -1487,6 +1489,12 @@ reader.
         }
 
         function download(name, text, type) {
+            if (vscode) {
+                const kind = { 'text/markdown': 'markdown', 'application/json': 'sidecar', 'application/pdf': 'pdf' }[type];
+                const data = text instanceof Uint8Array ? text.slice().buffer : text;
+                vscode.postMessage({ type: 'export', kind, data });
+                return;
+            }
             const blob = new Blob([text], { type: type + ';charset=utf-8' });
             const url = URL.createObjectURL(blob);
             const a = document.createElement('a');
@@ -1522,6 +1530,7 @@ reader.
             persist();
             render();
             setStatus(raw !== null ? 'Loaded embedded payload.' : 'Loaded document without annotations.');
+            return true;
         }
 
         async function loadDocumentFile(file) {
@@ -1669,7 +1678,7 @@ reader.
                     markdown, markdownName: name
                 });
                 download(name.replace(/\.(md|mdx)$/i, '') + '.annotated.pdf', bytes, 'application/pdf');
-                setStatus('Annotated PDF downloaded.');
+                if (!vscode) setStatus('Annotated PDF downloaded.');
             } catch (err) {
                 setStatus('PDF export failed: ' + err.message, true);
             } finally {
@@ -1692,6 +1701,7 @@ reader.
         window.addEventListener('dragover', ev => ev.preventDefault());
         window.addEventListener('drop', ev => {
             ev.preventDefault();
+            if (vscode) return;
             const file = ev.dataTransfer.files[0];
             if (!file) return;
             if (/\.annotations$/i.test(file.name)) {
@@ -1706,6 +1716,28 @@ reader.
         function bootstrap(forceSample) {
             if (typeof mermaid !== 'undefined') {
                 mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: 'default' });
+            }
+            if (vscode) {
+                for (const id of ['btnOpenMd', 'btnClearStore']) {
+                    document.getElementById(id).hidden = true;
+                }
+                const fileActions = ['btnOpenSidecar', 'btnSaveMd', 'btnSavePdf', 'btnSaveSidecar']
+                    .map(id => document.getElementById(id));
+                for (const button of fileActions) button.disabled = true;
+                el.docName.textContent = '';
+                setStatus('Loading Markdown…');
+                window.addEventListener('message', ({ data }) => {
+                    if (data?.type === 'document') {
+                        el.docName.textContent = data.name;
+                        if (loadMarkdown(data.name, data.text)) {
+                            for (const button of fileActions) button.disabled = false;
+                        }
+                    } else if (data?.type === 'exportResult') {
+                        setStatus(data.status, data.error);
+                    }
+                });
+                vscode.postMessage({ type: 'ready' });
+                return;
             }
             if (!forceSample && restore()) { render(); setStatus('Restored from local storage.'); return; }
             loadMarkdown('sample.md', document.getElementById('sampleDoc').textContent.replace(/^\r?\n/, ''));

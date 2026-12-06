@@ -1,0 +1,11 @@
+.agents/**
+.github/**
+.codex-plugin/**
+skills/**
+tests/**
+example/**
+plugin.json
+schema.json
+SPECIFICATION.md
+**/.DS_Store
+*.vsix

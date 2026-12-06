@@ -35,6 +35,33 @@ opens the bundled editor in your browser. Select the document there, then
 download the annotated Markdown or sidecar and give its path back to Codex.
 The editor runs locally with its bundled assets and needs no server or account.
 
+## Open Markdown in VS Code
+
+Right-click a `.md`, `.mdx`, or `.markdown` file in the Explorer and select
+**Open in Markdown Annotator**. You can also run the command on the active
+Markdown file or choose **Reopen Editor With → Markdown Annotator**. To use
+the annotation view for every matching file, select it under **Configure
+Default Editor** in the same picker.
+
+The view opens a snapshot of the current text buffer. Annotation drafts live
+in the editor tab, so export them before closing it. The Markdown, sidecar,
+and PDF export buttons open a VS Code save dialog. Reopen the view to pick up
+source edits made elsewhere.
+
+To try the extension from this checkout, start a VS Code Extension Development
+Host:
+
+```sh
+code --extensionDevelopmentPath="$PWD" "$PWD"
+```
+
+To build and install a VSIX from the repository root:
+
+```sh
+npx @vscode/vsce package
+code --install-extension markdown-annotator-1.0.0.vsix
+```
+
 ## Try it in two minutes
 
 The browser editor reads and writes version 2.0.0 payloads. It rejects version
