@@ -62,16 +62,18 @@ function activate(context) {
 
 function renderEditor(template, webview, editorRoot) {
     const nonce = randomBytes(18).toString('base64');
+    const logoUri = webview.asWebviewUri(vscode.Uri.joinPath(editorRoot, 'logo.svg'));
     const policy = [
         "default-src 'none'",
         `script-src 'nonce-${nonce}'`,
         "style-src 'unsafe-inline'",
-        'img-src data: blob:',
+        `img-src ${webview.cspSource} data: blob:`,
         'font-src data:'
     ].join('; ');
     return Buffer.from(template).toString('utf8')
         .replace('<head>', `<head><meta http-equiv="Content-Security-Policy" content="${policy}">`)
         .replace(/<div class="github-ribbon-corner">[\s\S]*?<\/div>/, '')
+        .replace(/(href|src)="logo\.svg"/g, `$1="${logoUri}"`)
         .replace(/<script src="([^"?]+)(\?[^"]*)?"><\/script>/g, (_, path, query = '') => {
             const uri = webview.asWebviewUri(vscode.Uri.joinPath(editorRoot, path));
             return `<script nonce="${nonce}" src="${uri}${query}"></script>`;

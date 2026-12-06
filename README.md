@@ -1,4 +1,4 @@
-# Markdown Annotator
+# <img src="simple-editor/logo.png" alt="" width="40" height="40" align="absmiddle"> Markdown Annotator
 
 Leave comments and suggest changes on Markdown documents without editing the
 original prose. Send your feedback as part of the Markdown file, as a separate

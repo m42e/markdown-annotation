@@ -5,6 +5,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Markdown Annotator</title>
+    <link rel="icon" href="logo.svg" type="image/svg+xml">
     <style>
         :root {
             --bg: #ffffff;
@@ -91,6 +92,9 @@
         }
 
         header .title {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
             font-weight: 600;
             margin-right: 8px;
         }
@@ -450,7 +454,7 @@
         </a>
     </div>
     <header>
-        <span class="title">Markdown Annotator</span>
+        <span class="title"><img src="logo.svg" alt="" width="24" height="24">Markdown Annotator</span>
         <span class="doc-name" id="docName">sample.md</span>
         <button id="btnOpenMd">Open .md / PDF</button>
         <button id="btnOpenSidecar">Open .annotations</button>
