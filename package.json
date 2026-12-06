@@ -2,8 +2,8 @@
   "name": "markdown-annotator",
   "displayName": "Markdown Annotator",
   "description": "Open Markdown files in the Markdown Annotator editor inside VS Code.",
-  "version": "1.0.0",
-  "publisher": "m42e",
+  "version": "1.0.1",
+  "publisher": "MatthiasBilger",
   "license": "MIT",
   "repository": {
     "type": "git",
