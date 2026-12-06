@@ -25,6 +25,8 @@ into an AI chat for review.
 
 - **VS Code** — look for **Markdown Annotation Editor (m42e)** in Extensions.
   Right-click a Markdown file and choose **Open in Markdown Annotator**.
+- **Neovim** — create annotations from a selection and browse existing feedback.
+  [Installation and commands](docs/neovim.md)
 - **ChatGPT or Codex** — install the Markdown Annotator plugin to open the
   editor from a session or ask about outstanding feedback.
   [Plugin installation](docs/review-guide.md#install-the-agent-plugin)

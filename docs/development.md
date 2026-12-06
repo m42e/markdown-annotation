@@ -29,6 +29,15 @@ changes. Push a tag that matches that version. For version `1.0.3`, use
 `vscode-v1.0.3`. The workflow packages the tagged commit and publishes the
 resulting VSIX to the Marketplace.
 
+## Test the Neovim plugin
+
+Run the headless integration checks from the repository root with Neovim 0.11
+or newer:
+
+```sh
+nvim --headless -u NONE -i NONE -l tests/test_neovim.lua
+```
+
 ## PDF export and import
 
 The current editor searches the PDF's `EmbeddedFiles` name tree, including

@@ -3,6 +3,8 @@
 .codex-plugin/**
 skills/**
 tests/**
+lua/**
+plugin/**
 example/**
 plugin.json
 schema.json
