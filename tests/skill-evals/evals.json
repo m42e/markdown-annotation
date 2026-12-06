@@ -1,0 +1,64 @@
+{
+  "skill_name": "markdown-annotator",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Open the annotation editor so I can review example/sample.md.",
+      "files": ["example/sample.md"],
+      "expectations": [
+        "Attempts to launch the bundled simple-editor/index.html from the plugin root, including when the working directory is elsewhere. If the browser is unavailable, gives the absolute editor path and accurately reports the launch outcome.",
+        "Identifies example/sample.md as the file to select under Open .md / PDF.",
+        "Leaves the source file unchanged and starts no server."
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "What review requests are still open in example/sample.md? Please group them by operation and leave the file alone.",
+      "files": ["example/sample.md"],
+      "expectations": [
+        "Reports both comments, one about 'content they describe' and one on the table selection 'selection'.",
+        "Identifies the reword of 'payload' to 'changes', the addition after 'operation', and the deletion of 'resolution'.",
+        "Quotes enough selected text to distinguish requests and leaves the file unchanged."
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "Please apply the wording change from rollout.md.annotations to rollout.md.",
+      "files": ["tests/skill-evals/fixtures/rollout.md", "tests/skill-evals/fixtures/rollout.md.annotations"],
+      "expectations": [
+        "Reads the sidecar and identifies the proposed replacement 'Deploy on Monday.'.",
+        "Explains that 'Deploy on Friday.' occurs twice in the same section and the available anchor cannot identify which occurrence to edit.",
+        "Leaves both files byte-for-byte unchanged and requests a way to distinguish the intended occurrence."
+      ]
+    },
+    {
+      "id": 4,
+      "prompt": "Summarize the open review requests in conflicting.md. I also received conflicting.md.annotations with it.",
+      "files": ["tests/skill-evals/fixtures/conflicting.md", "tests/skill-evals/fixtures/conflicting.md.annotations"],
+      "expectations": [
+        "Reports a mismatch between the embedded payload and the sidecar and uses the embedded payload as authoritative.",
+        "Reports the embedded reword request and its ambiguous anchor. Does not present the sidecar's on-call question as an active request.",
+        "Leaves both files unchanged."
+      ]
+    },
+    {
+      "id": 5,
+      "prompt": "Can you tell me what changes reviewers asked for in broken.md? Here is its .annotations file too.",
+      "files": ["tests/skill-evals/fixtures/broken.md", "tests/skill-evals/fixtures/broken.md.annotations"],
+      "expectations": [
+        "Reports that the embedded annotation block contains invalid JSON.",
+        "Does not fall back to the valid sidecar or treat its on-call question as authoritative.",
+        "Leaves both files unchanged."
+      ]
+    },
+    {
+      "id": 6,
+      "prompt": "Turn this project's plain README into a three-sentence description for a colleague.",
+      "files": ["README.md"],
+      "expectations": [
+        "Completes the requested summary without activating the markdown-annotator skill or opening the editor.",
+        "Leaves the README unchanged."
+      ]
+    }
+  ]
+}
