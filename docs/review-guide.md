@@ -1,0 +1,90 @@
+# Review guide
+
+## Use the browser editor
+
+Open the [online editor](https://m42e.de/markdown-annotation/) or open a local copy as described below.
+
+1. Open [simple-editor/index.html](../simple-editor/index.html) in a browser
+   (double-click it, or drag it onto a browser window).
+2. On first use, the bundled [example/sample.md](../example/sample.md) loads with
+   example comments and suggested edits. Select any text in the rendered view.
+3. A small popup appears: **Comment**, **Reword**, **Add**, **Delete**. Pick one,
+   fill in the form on the right, save the annotation.
+4. Click **Save .md (embedded)** to download the document with your annotations
+   appended, or **Save .annotations** for a separate file.
+
+To review your own file, use **Open .md / PDF** or drag a `.md`, `.mdx`, or
+previously exported `.pdf` onto the page. Drag a
+`.annotations` file on top of it to load existing feedback. Your work is kept in
+browser local storage, so a reload won't lose it; **Reset storage** clears it and
+brings back the sample.
+
+## Install the Agent Plugin
+
+This repository is also an Agent Plugins package. In the ChatGPT desktop app,
+open the repository, choose **Markdown Annotation** in the Plugins Directory,
+and install **markdown-annotator**. From the repository root in Codex CLI, run:
+
+```sh
+codex plugin marketplace add .
+codex plugin add markdown-annotator@markdown-annotation
+```
+
+In a new session, ask “Open the Markdown Annotator editor for `example/sample.md`”
+or “Summarize the open requests in this annotated Markdown file.” The skill
+opens the bundled editor in your browser. Select the document there, then
+download the annotated Markdown or sidecar and give its path back to Codex.
+The editor runs locally with its bundled assets and needs no server or account.
+
+## Open Markdown in VS Code
+
+Right-click a `.md`, `.mdx`, or `.markdown` file in the Explorer and select
+**Open in Markdown Annotator**. You can also run the command on the active
+Markdown file or choose **Reopen Editor With → Markdown Annotator**. To use
+the annotation view for every matching file, select it under **Configure
+Default Editor** in the same picker.
+
+The view opens a snapshot of the current text buffer. Annotation drafts live
+in the editor tab, so export them before closing it. The Markdown, sidecar,
+and PDF export buttons open a VS Code save dialog. Reopen the view to pick up
+source edits made elsewhere.
+
+## Export an annotated PDF
+
+Click **Download annotated PDF** to save a PDF with selectable text and native
+highlight annotations containing comments and proposed edits. Open the PDF in a
+reader with annotation support to inspect the comments. Open entries are included;
+addressed and deleted entries are excluded. Unmatched, ambiguous, and otherwise
+unrendered selections are listed in an appendix. Fuzzy anchors are labeled for review.
+
+The PDF also contains one editable `.md` or `.mdx` attachment: the Markdown
+source followed by the embedded `json:annotation` block. This attachment keeps
+the complete payload, including addressed and deleted entries and their event
+history, even though those entries are excluded from visible PDF comments.
+See [the PDF packaging specification](../SPECIFICATION.md#43-pdf-package-optional)
+for the attachment contract.
+
+### Open an annotated PDF
+
+Use **Open .md / PDF** and select the PDF, or drop it onto the editor. The editor
+extracts its attached Markdown and loads it just like a `.md` or `.mdx` file:
+the source becomes the document, the embedded payload restores the annotations,
+and the attachment filename becomes the document name for later saves. You can
+continue reviewing and download updated Markdown, a sidecar, or a new PDF.
+Loading and extraction happen locally and work offline.
+
+This loads the source attachment; it does not convert PDF page text into
+Markdown or import changes made to native PDF comments in another reader.
+PDFs without an attached `.md` or `.mdx` file cannot be reopened as Markdown.
+Unreadable PDFs, invalid UTF-8 attachments, and invalid embedded payloads report
+an error instead of replacing the current document. A Markdown attachment with
+no embedded payload opens without annotations.
+
+## Hand off a review
+
+Pass one current annotated file between reviewers. For sidecar reviews, hand
+off the Markdown and its sidecar together. If reviewers worked on independent
+copies, keep those copies as separate records. A coordinator can choose a
+working copy, review the requests from the others, and enter the ones they
+want to carry forward against the current text. Each original keeps its event
+history.

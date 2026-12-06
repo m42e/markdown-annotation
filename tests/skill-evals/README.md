@@ -6,7 +6,7 @@ tests live in [tests](../).
 
 ## Run the evals
 
-1. Install the plugin using the [repository instructions](../../README.md#install-the-agent-plugin).
+1. Install the plugin using the [repository instructions](../../docs/review-guide.md#install-the-agent-plugin).
 2. For each case, start a fresh Codex session in a temporary directory outside
    the plugin checkout. Copy its listed files there. Keep `example/sample.md`
    under `example/` and put files from `fixtures/` at the temporary
