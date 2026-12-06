@@ -1,0 +1,45 @@
+name: Publish VS Code extension
+
+on:
+  push:
+    tags:
+      - 'vscode-v*'
+
+permissions: {}
+
+concurrency:
+  group: vscode-marketplace
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: vscode-marketplace
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Check out release
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+
+      - name: Verify release tag
+        run: |
+          node <<'JS'
+          const { version } = require('./package.json');
+          if (process.env.GITHUB_REF_NAME !== `vscode-v${version}`) {
+            console.error(`Expected tag vscode-v${version}, got ${process.env.GITHUB_REF_NAME}`);
+            process.exitCode = 1;
+          }
+          JS
+
+      - name: Package extension
+        run: npx --yes @vscode/vsce@4.1.1 package --githubBranch "$GITHUB_REF_NAME" --out "$RUNNER_TEMP/markdown-annotator.vsix"
+
+      - name: Publish to VS Code Marketplace
+        run: npx --yes @vscode/vsce@4.1.1 publish --oidc --packagePath "$RUNNER_TEMP/markdown-annotator.vsix"

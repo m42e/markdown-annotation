@@ -62,6 +62,19 @@ npx @vscode/vsce package
 code --install-extension markdown-annotator-1.0.0.vsix
 ```
 
+### Publish a Marketplace release
+
+Set up [Marketplace Trusted Publishing](https://code.visualstudio.com/api/working-with-extensions/publishing-extension#publish-with-github-actions-and-trusted-publishing)
+once under the `m42e` publisher. Use repository owner `m42e`, repository
+`markdown-annotation`, workflow `publish-vscode.yml`, and environment
+`vscode-marketplace`. Create the matching environment in GitHub. Authentication
+uses GitHub OIDC.
+
+Update the extension version in `package.json` and commit it with the release
+changes. Push a tag that matches that version. For version `1.0.0`, use
+`vscode-v1.0.0`. The workflow packages the tagged commit and publishes the
+resulting VSIX to the Marketplace.
+
 ## Try it in two minutes
 
 The browser editor reads and writes version 2.0.0 payloads. It rejects version
