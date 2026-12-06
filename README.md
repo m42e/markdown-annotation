@@ -59,7 +59,7 @@ To build and install a VSIX from the repository root:
 
 ```sh
 npx @vscode/vsce package
-code --install-extension markdown-annotator-1.0.1.vsix
+code --install-extension markdown-annotation-editor-1.0.2.vsix
 ```
 
 ### Publish a Marketplace release
@@ -71,8 +71,8 @@ once under the `MatthiasBilger` publisher. Use repository owner `m42e`, reposito
 uses GitHub OIDC.
 
 Update the extension version in `package.json` and commit it with the release
-changes. Push a tag that matches that version. For version `1.0.1`, use
-`vscode-v1.0.1`. The workflow packages the tagged commit and publishes the
+changes. Push a tag that matches that version. For version `1.0.2`, use
+`vscode-v1.0.2`. The workflow packages the tagged commit and publishes the
 resulting VSIX to the Marketplace.
 
 ## Try it in two minutes
