@@ -34,8 +34,14 @@ async function run() {
     assert.ok(process.env.VSCODE_TEST_EXECUTABLE, 'Set VSCODE_TEST_EXECUTABLE to the VS Code desktop executable.');
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'markdown-annotation-test-'));
     const sourceFile = path.join(root, 'Review notes.md');
-    const line = '🙂 Keep **original** and remove obsolete text.';
-    const source = '# Review\n\n' + line + '\n\n' + 'Extra prose. '.repeat(15) + 'BODY_ONLY_SENTINEL\n';
+    const line = '🙂 Keep **original** and\r\nremove obsolete text.';
+    const source = [
+        '---', 'title: "Review *notes*"', '---', '',
+        '# Review', '', line, '',
+        '## Details', '', '| Item | Value |', '| --- | --- |', '| Status | Ready |', '',
+        '```text', 'First line', 'Second line', '```', '',
+        'Extra prose. '.repeat(15) + 'BODY_ONLY_SENTINEL', ''
+    ].join('\r\n');
     let app, previousClipboard;
     try {
         const profile = path.join(root, 'profile');
@@ -67,7 +73,12 @@ async function run() {
         }
         const editor = window.frameLocator('iframe.webview').frameLocator('#active-frame');
         const paragraph = editor.locator('#view p').first();
-        await paragraph.waitFor();
+        await editor.locator('#view h1').waitFor();
+        assert.equal(await editor.locator('#view h1').textContent(), 'Review');
+        assert.equal(await editor.locator('#view h2').textContent(), 'Details');
+        assert.equal(await editor.locator('#view pre code.lang-yaml').textContent(), '---\ntitle: "Review *notes*"\n---');
+        assert.equal(await editor.locator('#view td').last().textContent(), 'Ready');
+        assert.equal(await editor.locator('#view pre code.lang-text').textContent(), 'First line\nSecond line');
         const readClipboard = () => app.evaluate(({ clipboard }) => clipboard.readText());
         previousClipboard = await readClipboard();
         const copy = editor.getByRole('button', { name: 'Copy agent prompt' });
@@ -96,7 +107,7 @@ async function run() {
         assert.deepEqual(await removals.evaluateAll(nodes => nodes.map(node => [
             node.textContent, getComputedStyle(node).color, getComputedStyle(node).textDecorationLine
         ])), [['original', 'rgb(164, 14, 38)', 'line-through'], ['obsolete', 'rgb(164, 14, 38)', 'line-through']]);
-        assert.equal(await paragraph.textContent(), line.replaceAll('**', ''));
+        assert.equal(await paragraph.textContent(), line.replaceAll('**', '').replace('\r\n', '\n'));
 
         await copy.click();
         await editor.getByText('Agent prompt copied.', { exact: true }).waitFor();
@@ -106,16 +117,20 @@ async function run() {
         const review = JSON.parse(prompt.split('\n\n')[1]);
         assert.deepEqual(Object.keys(review), ['file', 'annotations']);
         assert.equal(review.file, sourceFile);
-        assert.deepEqual(review.annotations.map(({ operation, selection }) => [operation, selection.text, selection.placement]), [
+        assert.deepEqual(review.annotations.map(({ operation, selection }) => [
+            operation, selection.text, selection.placement, selection.revision.start
+        ]), [
             ['reword', 'original', undefined], ['add', 'Keep', 'before'], ['add', 'Keep', 'after'], ['delete', 'obsolete', undefined]
-        ]);
+        ].map(([operation, anchor, placement]) => [
+            operation, anchor, placement, [...source.slice(0, source.indexOf(anchor))].length
+        ]));
 
         await editor.locator('.card').filter({ hasText: 'original' }).getByRole('button', { name: 'Addressed', exact: true }).click();
         await editor.locator('.card').filter({ hasText: 'obsolete' }).getByRole('button', { name: 'Delete', exact: true }).click();
         assert.equal(await removals.count(), 0);
         assert.equal(await additions.count(), 2);
         assert.equal(await fs.readFile(sourceFile, 'utf8'), source);
-        console.log('PASS: VS Code clipboard, file reference, and inline reword, add, and delete previews');
+        console.log('PASS: VS Code CRLF Markdown rendering, annotation offsets, clipboard, and inline previews');
     } finally {
         if (app) {
             try {

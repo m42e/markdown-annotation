@@ -911,8 +911,10 @@ reader.
         ].join('|'), 'g');
 
         function textRun(src, start, end) {
-            if (end <= start) return '';
-            return '<span data-s="' + start + '">' + escapeHtml(src.slice(start, end)) + '</span>';
+            // Normalize carriage returns for display outside text spans that map to exact source offsets.
+            return src.slice(start, end).replace(/([^\r]+)|\r\n?/g, (_, text, offset) =>
+                text === undefined ? '\n'
+                    : '<span data-s="' + (start + offset) + '">' + escapeHtml(text) + '</span>');
         }
 
         // Renders inline markup for src.slice(start, end); every literal text run keeps its source offset.
@@ -956,12 +958,29 @@ reader.
 
         function renderMarkdown(src) {
             const lines = [];
-            let off = 0;
-            src.split('\n').forEach(text => { lines.push({ text, start: off }); off += text.length + 1; });
+            let offset = src.startsWith('\uFEFF') ? 1 : 0;
+            const parts = src.slice(offset).split(/(\r\n?|\n)/);
+            for (let part = 0; part < parts.length; part += 2) {
+                const text = parts[part];
+                lines.push({ text, start: offset });
+                offset += text.length + (parts[part + 1]?.length ?? 0);
+            }
 
             const html = [], headings = [];
             let i = 0;
             const lineEnd = l => l.start + l.text.length;
+
+            if (/^---[ \t]*$/.test(lines[0].text)) {
+                const first = lines.findIndex((line, index) => index > 0 && !/^[ \t]*(?:#|$)/.test(line.text));
+                if (first > 0 && /^[\w.-][\w .-]*:(?:[ \t]|$)/.test(lines[first].text)) {
+                    const last = lines.findIndex((line, index) => index > first && /^(?:---|\.\.\.)[ \t]*$/.test(line.text));
+                    if (last > 0) {
+                        html.push('<pre><code class="lang-yaml">'
+                            + textRun(src, lines[0].start, lineEnd(lines[last])) + '</code></pre>');
+                        i = last + 1;
+                    }
+                }
+            }
 
             const DELIM_RE = /^[ \t]*\|?[ \t]*:?-+:?[ \t]*(\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/;
             const isTableStart = idx => idx + 1 < lines.length

@@ -1,5 +1,10 @@
 # Changelog
 
+## VS Code 1.1.1
+
+- Fix rendering of headings, tables, and code blocks in Markdown files with CRLF line endings.
+- Display YAML front matter as a selectable block and preserve annotation offsets in the original source.
+
 ## VS Code 1.1.0
 
 - Copy an agent prompt with the open file's path or URI and its open annotations.
