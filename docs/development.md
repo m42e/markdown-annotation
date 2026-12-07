@@ -9,11 +9,24 @@ Host:
 code --extensionDevelopmentPath="$PWD" "$PWD"
 ```
 
+The VS Code smoke test opens a Markdown file in the extension, creates reword,
+addition, and deletion suggestions, checks the inline preview, and reads back
+the copied agent prompt from the clipboard. With `playwright-core` on Node’s
+module path, point `VSCODE_TEST_EXECUTABLE` at the VS Code desktop executable
+(such as `/usr/share/code/code` on Linux).
+
+```sh
+VSCODE_TEST_EXECUTABLE=/usr/share/code/code node tests/test_vscode_extension.cjs
+```
+
+On headless Linux, run the command with `xvfb-run -a env` before the variable
+assignment.
+
 To build and install a VSIX from the repository root:
 
 ```sh
 npx @vscode/vsce package
-code --install-extension markdown-annotation-editor-1.0.3.vsix
+code --install-extension markdown-annotation-editor-1.1.0.vsix
 ```
 
 ### Publish a Marketplace release

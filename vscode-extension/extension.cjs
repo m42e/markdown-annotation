@@ -14,14 +14,27 @@ function activate(context) {
                 const template = await vscode.workspace.fs.readFile(vscode.Uri.joinPath(editorRoot, 'index.html'));
                 const html = renderEditor(template, webview, editorRoot);
                 const name = document.uri.path.split('/').pop();
+                const reference = document.uri.scheme === 'file' ? document.uri.fsPath : document.uri.toString();
                 let loaded = false;
                 let exporting = false;
                 const listener = webview.onDidReceiveMessage(async message => {
                     if (message?.type === 'ready') {
                         loaded = true;
-                        await webview.postMessage({ type: 'document', name, text: document.getText() });
+                        await webview.postMessage({ type: 'document', name, reference, text: document.getText() });
+                        return;
                     }
-                    if (message?.type !== 'export' || !loaded || exporting) return;
+                    if (!loaded) return;
+                    if (message?.type === 'copyPrompt' && typeof message.text === 'string') {
+                        let manualCopy;
+                        try {
+                            await vscode.env.clipboard.writeText(message.text);
+                        } catch {
+                            manualCopy = message.text;
+                        }
+                        await webview.postMessage({ type: 'copyPromptResult', manualCopy });
+                        return;
+                    }
+                    if (message?.type !== 'export' || exporting) return;
                     const options = exportOptions(name, message.kind);
                     if (!options) return;
                     const data = message.kind === 'pdf'

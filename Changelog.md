@@ -1,5 +1,10 @@
 # Changelog
 
+## VS Code 1.1.0
+
+- Copy an agent prompt with the open file's path or URI and its open annotations.
+- Preview additions in green and deletions in red strikethrough. Reword suggestions show both inline.
+
 ## 2.1.0
 
 - Record optional SHA-256 source revisions and original selection offsets.
