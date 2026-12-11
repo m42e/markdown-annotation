@@ -11,13 +11,15 @@ const embeddedCases = require('./fixtures/embedded.json');
 const html = fs.readFileSync(path.join(__dirname, '../simple-editor/index.html'), 'utf8');
 const script = html.slice(html.lastIndexOf('<script>') + '<script>'.length, html.lastIndexOf('</script>'));
 
-function editor() {
+function editor(vscode) {
+    const messages = new Map();
     const elements = new Map();
     const downloads = [];
     const context = vm.createContext({
         crypto: webcrypto, TextEncoder,
         setTimeout() {},
-        window: { addEventListener() {} },
+        window: { addEventListener(type, handler) { messages.set(type, handler); } },
+        acquireVsCodeApi: vscode && (() => vscode),
         document: {
             addEventListener() {},
             getElementById(id) {
@@ -29,9 +31,10 @@ function editor() {
     });
     vm.runInContext(script.replace(/\bbootstrap\(false\);\s*$/, ''), context);
     vm.runInContext(
-        'persist = render = resolveAll = paintHighlights = renderList = () => {};' +
+        'render = resolveAll = paintHighlights = renderList = () => {};' +
         'download = (...args) => downloads.push(args);', context);
-    return { context, elements, downloads };
+    if (!vscode) vm.runInContext('persist = () => {};', context);
+    return { context, elements, downloads, messages };
 }
 
 function clone(value) {
@@ -110,6 +113,61 @@ test('copy agent prompt includes the source and open annotations without changin
     context.navigator.clipboard.writeText = () => assert.fail('Unexpected clipboard write');
     await elements.get('btnCopyPrompt').onclick();
     assert.match(elements.get('status').textContent, /no open annotations/);
+});
+
+test('VS Code loads annotations without writing and sends the configured storage and complete prompt', async () => {
+    const posted = [];
+    const { context, elements, messages } = editor({
+        postMessage(message) { posted.push(clone(message)); }
+    });
+    vm.runInContext(
+        'initTheme = closeForm = () => {}; render = () => { state.headings = renderMarkdown(state.body).headings; };' +
+        'bootstrap(false);', context);
+    const receive = data => messages.get('message')({ data });
+    const text = '# Review\n\nKeep this.';
+    const doc = { type: 'document', name: 'review.md', reference: '/project/review.md', text };
+    const sidecar = vm.runInContext('JSON.stringify(emptyPayload())', context);
+    receive({ ...doc, storage: 'sidecar', sidecar });
+    assert.deepEqual(posted, [{ type: 'ready' }]);
+    assert.equal(elements.get('btnSaveSidecar').hidden, true);
+
+    await vm.runInContext('state.bodyDigest', context);
+    const addComment = 'addEntry({operation: "comment", start: 10, end: 14, comment: "Retain the heading."});';
+    vm.runInContext(addComment, context);
+    const separate = posted.at(-1);
+    assert.equal(separate.type, 'saveAnnotations');
+    assert.equal(separate.source, text);
+    assert.equal(separate.body, text);
+    assert.equal(separate.markdown, undefined);
+    const [annotation] = JSON.parse(separate.sidecar).entries;
+    assert.equal(annotation.selection.text, 'Keep');
+    assert.equal(annotation.section.heading, 'Review');
+
+    await elements.get('btnCopyPrompt').onclick();
+    const { type, text: prompt } = posted.at(-1);
+    assert.equal(type, 'copyPrompt');
+    assert.match(prompt, /skip and report ambiguous/i);
+    assert.match(prompt, /Preserve the embedded annotation block/);
+    assert.deepEqual(JSON.parse(prompt.split('\n\n')[1]), {
+        file: doc.reference, annotations: [annotation]
+    });
+
+    const beforeLoad = posted.length;
+    receive({ ...doc, storage: 'embedded', sidecar: separate.sidecar });
+    assert.equal(posted.length, beforeLoad);
+    await vm.runInContext('state.bodyDigest', context);
+    vm.runInContext(addComment, context);
+    const embedded = posted.at(-1);
+    context.savedMarkdown = embedded.markdown;
+    const { body, raw } = vm.runInContext('splitDocument(savedMarkdown)', context);
+    assert.equal(body, text);
+    assert.deepEqual(JSON.parse(raw), JSON.parse(embedded.sidecar));
+    assert.equal(JSON.parse(raw).entries.length, 2);
+
+    receive({ ...doc, text: embedded.markdown, storage: 'embedded', sidecarError: 'Unreadable sidecar' });
+    assert.equal(elements.get('status').textContent, 'Loaded embedded payload.');
+    assert.equal(vm.runInContext('state.payload.entries.length', context), 2);
+    assert.equal(posted.at(-1), embedded);
 });
 
 for (const fixture of embeddedCases) {

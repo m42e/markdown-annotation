@@ -8,10 +8,10 @@ Open the [online editor](https://m42e.de/markdown-annotation/) or open a local c
    (double-click it, or drag it onto a browser window).
 2. On first use, the bundled [example/sample.md](../example/sample.md) loads with
    example comments and suggested edits. Select any text in the rendered view.
-3. A small popup appears: **Comment**, **Reword**, **Add**, **Delete**. Pick one,
-   fill in the form on the right, and save the annotation. The preview shows
-   additions in green and removals in red strikethrough. Reword suggestions
-   show both at the selected passage.
+3. Choose **Comment**, **Reword**, **Add**, or **Delete** from the selection menu.
+   Comments open in the sidebar. Edit replacements and preview deletions in the
+   document. Save the suggestion to see additions and struck-through removals
+   at the selected passage.
 4. Click **Save .md (embedded)** to download the document with your annotations
    appended, or **Save .annotations** for a separate file.
 
@@ -54,12 +54,20 @@ Markdown file or choose **Reopen Editor With → Markdown Annotator**. To use
 the annotation view for every matching file, select it under **Configure
 Default Editor** in the same picker.
 
-The view opens a snapshot of the current text buffer. Select text to suggest
-a reword, addition, or deletion and see it inline in the preview. Choose
-**Copy agent prompt** to copy the file path or URI and open annotations for an
-agent that can access the file. Annotation drafts live in the editor tab, so
-export them before closing it. The Markdown, sidecar, and PDF export buttons
-open a VS Code save dialog. Reopen the view to pick up source edits made elsewhere.
+The review view follows your active VS Code color theme. It automatically
+loads embedded annotations or the matching `.annotations` file and saves
+each annotation change alongside the document. An embedded block takes
+precedence when both formats exist.
+
+Set **Markdown Annotator: Annotation Storage** in VS Code settings to
+**sidecar** (the default, such as `notes.md.annotations`) or **embedded**
+(a single Markdown file). Reopen the review view after changing the setting.
+The next annotation change saves in the configured format.
+
+Choose **Copy agent prompt** to copy the file path or URI, the open
+annotations, and instructions for applying edits, handling comments, and
+reporting uncertain matches. Paste the prompt into an agent that can access
+the file. Reopen the view to pick up source edits made elsewhere.
 
 ## Export an annotated PDF
 

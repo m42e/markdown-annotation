@@ -6,6 +6,7 @@ const markdownPath = /\.(md|mdx|markdown)$/i;
 
 function activate(context) {
     const editorRoot = vscode.Uri.joinPath(context.extensionUri, 'simple-editor');
+    const pendingSaves = new Map();
     context.subscriptions.push(
         vscode.window.registerCustomEditorProvider(viewType, {
             async resolveCustomTextEditor(document, panel) {
@@ -14,16 +15,103 @@ function activate(context) {
                 const template = await vscode.workspace.fs.readFile(vscode.Uri.joinPath(editorRoot, 'index.html'));
                 const html = renderEditor(template, webview, editorRoot);
                 const name = document.uri.path.split('/').pop();
-                const reference = document.uri.scheme === 'file' ? document.uri.fsPath : document.uri.toString();
+                const uriKey = document.uri.toString();
+                const reference = document.uri.scheme === 'file' ? document.uri.fsPath : uriKey;
+                const sidecarUri = document.uri.with({ path: document.uri.path + '.annotations' });
+                const storage = vscode.workspace.getConfiguration('markdownAnnotator', document.uri)
+                    .get('annotationStorage') === 'embedded' ? 'embedded' : 'sidecar';
+                let source;
+                let lastText;
+                let sidecar;
+                let wroteSidecar = false;
+                let readError;
                 let loaded = false;
                 let exporting = false;
+                let disposed = false;
                 const listener = webview.onDidReceiveMessage(async message => {
                     if (message?.type === 'ready') {
+                        if (loaded) return;
+                        await pendingSaves.get(uriKey);
+                        try {
+                            sidecar = await readSidecar(sidecarUri);
+                        } catch (error) {
+                            readError = error.message;
+                        }
+                        source = lastText = document.getText();
                         loaded = true;
-                        await webview.postMessage({ type: 'document', name, reference, text: document.getText() });
+                        await webview.postMessage({ type: 'document', name, reference, text: source, sidecar, storage,
+                            sidecarError: readError && 'Could not load annotations: ' + readError });
                         return;
                     }
                     if (!loaded) return;
+                    if (message?.type === 'saveAnnotations' && typeof message.body === 'string'
+                        && typeof message.sidecar === 'string') {
+                        const previous = pendingSaves.get(uriKey) ?? Promise.resolve();
+                        const save = previous.then(async () => {
+                            let status = 'Annotations saved.';
+                            let failed = false;
+                            try {
+                                if (message.source !== source || document.getText() !== lastText) {
+                                    throw new Error('The Markdown file changed. Reopen the review editor before saving.');
+                                }
+                                const text = storage === 'embedded' ? message.markdown : message.body;
+                                if (typeof text !== 'string') throw new Error('Annotations could not be embedded in the Markdown file.');
+                                if (!lastText.startsWith(message.body) || !text.startsWith(message.body)) {
+                                    throw new Error('The review is based on a different Markdown body.');
+                                }
+                                const sidecarIsDirty = () => vscode.workspace.textDocuments.some(open =>
+                                    open.isDirty && open.uri.toString() === sidecarUri.toString());
+                                if (storage === 'sidecar' || !message.embedded) {
+                                    if (readError) throw new Error(readError);
+                                    if (await readSidecar(sidecarUri) !== sidecar || sidecarIsDirty()) {
+                                        throw new Error('The annotation sidecar changed. Reopen the review editor before saving.');
+                                    }
+                                }
+                                if (storage === 'sidecar') {
+                                    if (message.embedded && sidecar !== undefined && !wroteSidecar
+                                        && sidecar !== message.sidecar) {
+                                        throw new Error('Both embedded annotations and a sidecar exist. Keep the desired payload before switching storage.');
+                                    }
+                                    if (document.getText() !== lastText) throw new Error('The Markdown file changed while saving.');
+                                    if (sidecar !== message.sidecar) {
+                                        await vscode.workspace.fs.writeFile(sidecarUri, Buffer.from(message.sidecar, 'utf8'));
+                                        sidecar = message.sidecar;
+                                        wroteSidecar = true;
+                                    }
+                                }
+                                if (document.getText() !== lastText) throw new Error('The Markdown file changed while saving.');
+                                const saveMarkdown = storage === 'embedded' || message.embedded;
+                                lastText = await updateMarkdown(document, text, message.body);
+                                if (saveMarkdown && document.isDirty && !await document.save()) {
+                                    throw new Error('VS Code could not save the Markdown file.');
+                                }
+                                if (document.getText() !== lastText) {
+                                    throw new Error('The Markdown file changed while saving. Reopen the review editor.');
+                                }
+                                if (storage === 'embedded' && !message.embedded && sidecar !== undefined) {
+                                    if (await readSidecar(sidecarUri) !== sidecar || sidecarIsDirty()) {
+                                        throw new Error('The sidecar changed while saving and was retained.');
+                                    }
+                                    await vscode.workspace.fs.delete(sidecarUri);
+                                    sidecar = undefined;
+                                }
+                            } catch (error) {
+                                failed = true;
+                                status = 'Could not save annotations: ' + error.message;
+                            }
+                            if (!disposed) {
+                                try {
+                                    await webview.postMessage({ type: 'saveAnnotationsResult', status, error: failed });
+                                } catch (error) {
+                                    if (!disposed) console.error(error);
+                                }
+                            }
+                        });
+                        pendingSaves.set(uriKey, save);
+                        await save;
+                        if (pendingSaves.get(uriKey) === save) pendingSaves.delete(uriKey);
+                        return;
+                    }
                     if (message?.type === 'copyPrompt' && typeof message.text === 'string') {
                         let manualCopy;
                         try {
@@ -34,20 +122,15 @@ function activate(context) {
                         await webview.postMessage({ type: 'copyPromptResult', manualCopy });
                         return;
                     }
-                    if (message?.type !== 'export' || exporting) return;
-                    const options = exportOptions(name, message.kind);
-                    if (!options) return;
-                    const data = message.kind === 'pdf'
-                        ? (message.data instanceof ArrayBuffer ? new Uint8Array(message.data) : null)
-                        : (typeof message.data === 'string' ? Buffer.from(message.data, 'utf8') : null);
-                    if (!data) return;
+                    if (message?.type !== 'export' || message.kind !== 'pdf' || exporting
+                        || !(message.data instanceof ArrayBuffer)) return;
                     exporting = true;
                     try {
                         const target = await vscode.window.showSaveDialog({
-                            defaultUri: vscode.Uri.joinPath(document.uri, '..', options.name),
-                            filters: options.filters
+                            defaultUri: vscode.Uri.joinPath(document.uri, '..', name.replace(markdownPath, '') + '.annotated.pdf'),
+                            filters: { PDF: ['pdf'] }
                         });
-                        if (target) await vscode.workspace.fs.writeFile(target, data);
+                        if (target) await vscode.workspace.fs.writeFile(target, new Uint8Array(message.data));
                         await webview.postMessage({ type: 'exportResult', status: target ? 'Export saved.' : 'Export cancelled.' });
                     } catch (error) {
                         await webview.postMessage({ type: 'exportResult', status: 'Export failed: ' + error.message, error: true });
@@ -55,7 +138,10 @@ function activate(context) {
                         exporting = false;
                     }
                 });
-                panel.onDidDispose(() => listener.dispose());
+                panel.onDidDispose(() => {
+                    disposed = true;
+                    listener.dispose();
+                });
                 webview.html = html;
             }
         }, { webviewOptions: { retainContextWhenHidden: true } }),
@@ -71,6 +157,26 @@ function activate(context) {
             }
         })
     );
+}
+
+async function readSidecar(uri) {
+    try {
+        const bytes = await vscode.workspace.fs.readFile(uri);
+        return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    } catch (error) {
+        if (error.code !== 'FileNotFound') throw error;
+    }
+}
+
+async function updateMarkdown(document, text, body) {
+    const currentText = document.getText();
+    if (text !== currentText) {
+        const edit = new vscode.WorkspaceEdit();
+        const suffix = new vscode.Range(document.positionAt(body.length), document.positionAt(currentText.length));
+        edit.replace(document.uri, suffix, text.slice(body.length));
+        if (!await vscode.workspace.applyEdit(edit)) throw new Error('VS Code could not update the Markdown file.');
+    }
+    return document.getText();
 }
 
 function renderEditor(template, webview, editorRoot) {
@@ -92,18 +198,6 @@ function renderEditor(template, webview, editorRoot) {
             return `<script nonce="${nonce}" src="${uri}${query}"></script>`;
         })
         .replace('<script>', `<script nonce="${nonce}">`);
-}
-
-function exportOptions(name, kind) {
-    const stem = name.replace(markdownPath, '');
-    switch (kind) {
-        case 'markdown':
-            return { name: stem + '.annotated' + name.slice(stem.length), filters: { Markdown: ['md', 'mdx', 'markdown'] } };
-        case 'sidecar':
-            return { name: name + '.annotations', filters: { Annotations: ['annotations'] } };
-        case 'pdf':
-            return { name: stem + '.annotated.pdf', filters: { PDF: ['pdf'] } };
-    }
 }
 
 module.exports = { activate };

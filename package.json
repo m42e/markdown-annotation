@@ -17,6 +17,22 @@
     "untrustedWorkspaces": { "supported": true }
   },
   "contributes": {
+    "configuration": {
+      "title": "Markdown Annotator",
+      "properties": {
+        "markdownAnnotator.annotationStorage": {
+          "type": "string",
+          "enum": ["sidecar", "embedded"],
+          "enumDescriptions": [
+            "Use a separate .annotations file next to the Markdown file.",
+            "Store annotations in a single Markdown file."
+          ],
+          "default": "sidecar",
+          "scope": "resource",
+          "description": "Where Markdown Annotator saves annotations. Reopen the review editor after changing this setting."
+        }
+      }
+    },
     "customEditors": [
       {
         "viewType": "markdownAnnotator.review",

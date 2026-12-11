@@ -9,7 +9,8 @@ annotation file, or as a PDF with highlighted comments.
 1. Open the [Markdown Annotator](https://m42e.de/markdown-annotation/). The sample
    document already has a few annotations to explore.
 2. Select some text and choose **Comment**, **Reword**, **Add**, or **Delete**,
-   then save your annotation.
+   then save your annotation. Edit replacements and preview deletions at the
+   selected text. Use **Theme** to choose System, Light, or Dark in the browser.
 3. Choose **Save .md (embedded)** to keep feedback with the document,
    **Save .annotations** to share it separately, or **Download annotated PDF**
    to share a copy that can be reviewed in a PDF reader.
