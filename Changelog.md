@@ -1,5 +1,12 @@
 # Changelog
 
+## VS Code 1.2.0
+
+- Follow the active VS Code theme, including custom colors and high-contrast themes.
+- Edit replacements and preview deletions directly at the selected text.
+- Load and save annotations automatically. Choose a separate `.annotations` file or a single Markdown file in the extension settings.
+- Copy an agent prompt with full open annotations and instructions for applying edits and handling comments.
+
 ## VS Code 1.1.1
 
 - Fix rendering of headings, tables, and code blocks in Markdown files with CRLF line endings.

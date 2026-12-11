@@ -26,7 +26,7 @@ To build and install a VSIX from the repository root:
 
 ```sh
 npx @vscode/vsce package
-code --install-extension markdown-annotation-editor-1.1.1.vsix
+code --install-extension markdown-annotation-editor-1.2.0.vsix
 ```
 
 ### Publish a Marketplace release
