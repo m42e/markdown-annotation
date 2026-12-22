@@ -1,5 +1,19 @@
 # Review guide
 
+## Reviewer names, replies and combining reviews
+
+Enter an optional **Reviewer** name before adding feedback. **Reply** adds
+a message without reopening an addressed request. **Decline** closes a request
+that will not be carried out. The first reply or declined request upgrades a
+compatible legacy review to 2.1. Deleted requests stay in history.
+
+When opening a different sidecar over an existing separate review, choose
+**Cancel**, **Merge reviews** or **Replace review**. Merge keeps both sets
+of entries, combines replies and stops on conflicting status changes. The dialog
+warns you when nothing shows that both reviews belong to the same document. Export the current review
+before replacing it if you want to keep a copy. Embedded feedback takes
+precedence. To merge two exported reviews, see the [Node tools](reference.md).
+
 ## Use the browser editor
 
 Open the [online editor](https://m42e.de/markdown-annotation/) or open a local copy as described below.
@@ -15,7 +29,7 @@ Open the [online editor](https://m42e.de/markdown-annotation/) or open a local c
 4. Click **Save .md (embedded)** to download the document with your annotations
    appended, or **Save .annotations** for a separate file.
 
-To review your own file, use **Open .md / PDF** or drag a `.md`, `.mdx`, or
+To review your own file, use **Open .md / PDF** or drag a `.md`, `.markdown`, `.mdx`, or
 previously exported `.pdf` onto the page. Drag a
 `.annotations` file on top of it to load existing feedback. Your work is kept in
 browser local storage, so a reload won't lose it; **Reset storage** clears it and
@@ -61,13 +75,26 @@ precedence when both formats exist.
 
 Set **Markdown Annotator: Annotation Storage** in VS Code settings to
 **sidecar** (the default, such as `notes.md.annotations`) or **embedded**
-(a single Markdown file). Reopen the review view after changing the setting.
-The next annotation change saves in the configured format.
+(a single Markdown file). This preference applies to new reviews. To change an existing local review,
+save your edits, then right-click the file in Explorer and choose **Migrate
+Markdown Annotation Storage**. Confirm the destination and reopen the review.
+If interrupted, retry with both identical copies present. Differing copies
+require manual reconciliation. Local sidecar writes use an exclusive lock.
+Remote sidecar writes are unavailable when atomic replacement cannot be guaranteed.
 
 Choose **Copy agent prompt** to copy the file path or URI, the open
 annotations, and instructions for applying edits, handling comments, and
 reporting uncertain matches. Paste the prompt into an agent that can access
 the file. Reopen the view to pick up source edits made elsewhere.
+
+## Publish without annotations
+
+Annotated files and PDFs keep deleted requests, replies and reviewer names.
+Choose **Save without annotations** to download a clean copy. The editor tells
+you if open requests are left out. In VS Code, use the same button or right-click
+the file and choose **Save Markdown Without Annotations**. In Neovim, run
+`:MarkdownAnnotationFinalize`. For scripts, use
+[`node review.cjs finalize`](reference.md#save-a-clean-copy).
 
 ## Export an annotated PDF
 
@@ -77,7 +104,7 @@ reader with annotation support to inspect the comments. Open entries are include
 addressed and deleted entries are excluded. Unmatched, ambiguous, and otherwise
 unrendered selections are listed in an appendix. Fuzzy anchors are labeled for review.
 
-The PDF also contains one editable `.md` or `.mdx` attachment: the Markdown
+The PDF also contains one editable `.md`, `.markdown` or `.mdx` attachment: the Markdown
 source followed by the embedded `json:annotation` block. This attachment keeps
 the complete payload, including addressed and deleted entries and their event
 history, even though those entries are excluded from visible PDF comments.
@@ -87,7 +114,7 @@ for the attachment contract.
 ### Open an annotated PDF
 
 Use **Open .md / PDF** and select the PDF, or drop it onto the editor. The editor
-extracts its attached Markdown and loads it just like a `.md` or `.mdx` file:
+extracts its attached Markdown and loads it just like any other Markdown file:
 the source becomes the document, the embedded payload restores the annotations,
 and the attachment filename becomes the document name for later saves. You can
 continue reviewing and download updated Markdown, a sidecar, or a new PDF.
@@ -95,7 +122,7 @@ Loading and extraction happen locally and work offline.
 
 This loads the source attachment; it does not convert PDF page text into
 Markdown or import changes made to native PDF comments in another reader.
-PDFs without an attached `.md` or `.mdx` file cannot be reopened as Markdown.
+PDFs without an attached Markdown file cannot be reopened as Markdown.
 Unreadable PDFs, invalid UTF-8 attachments, and invalid embedded payloads report
 an error instead of replacing the current document. A Markdown attachment with
 no embedded payload opens without annotations.
@@ -104,7 +131,6 @@ no embedded payload opens without annotations.
 
 Pass one current annotated file between reviewers. For sidecar reviews, hand
 off the Markdown and its sidecar together. If reviewers worked on independent
-copies, keep those copies as separate records. A coordinator can choose a
-working copy, review the requests from the others, and enter the ones they
-want to carry forward against the current text. Each original keeps its event
-history.
+copies, [merge their sidecars](reference.md#combine-reviews). If the merge
+reports a conflict, keep both copies and enter the requests you want to carry
+forward against the current text.

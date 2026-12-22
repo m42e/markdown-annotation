@@ -45,8 +45,9 @@ async function openReview(app) {
     // The palette only lists commands registered when it opens.
     for (let attempt = 0; ; attempt++) {
         await window.keyboard.press('F1');
-        await window.locator('.quick-input-widget input').fill('>Open in Markdown Annotator');
         try {
+            // Dismissing a late welcome overlay can also close the palette.
+            await window.locator('.quick-input-widget input').fill('>Open in Markdown Annotator', { timeout: 2000 });
             await command.click({ timeout: 2000 });
             break;
         } catch (error) {
@@ -142,7 +143,7 @@ async function run() {
         assert.match(prompt, /changes in that file/);
         assert.match(prompt, /For reword, replace the selection with value/);
         assert.match(prompt, /For delete, remove the selection/);
-        assert.match(prompt, /Use comment entries as review feedback/);
+        assert.match(prompt, /Use comment entries as read-only feedback/);
         assert.ok(!prompt.includes('BODY_ONLY_SENTINEL'));
         const review = JSON.parse(prompt.split('\n\n')[1]);
         assert.deepEqual(Object.keys(review), ['file', 'annotations']);
@@ -152,8 +153,11 @@ async function run() {
         ]), [
             ['reword', 'original', undefined], ['add', 'Keep', 'before'], ['add', 'Keep', 'after'], ['delete', 'obsolete', undefined]
         ].map(([operation, anchor, placement]) => [
-            operation, anchor, placement, [...source.slice(0, source.indexOf(anchor))].length
+            operation, anchor, placement, [...source.slice(0, source.indexOf(anchor)).replaceAll('\r\n', '\n')].length
         ]));
+        assert.ok(review.annotations.every(({ section, selection }) =>
+            section.heading === 'Review' && selection.revision.lineEndings === 'lf'));
+        await editor.getByRole('button', { name: 'Save without annotations' }).waitFor();
 
         await editor.locator('.card').filter({ hasText: 'original' }).getByRole('button', { name: 'Addressed', exact: true }).click();
         await editor.locator('.card').filter({ hasText: 'obsolete' }).getByRole('button', { name: 'Delete', exact: true }).click();
@@ -173,20 +177,37 @@ async function run() {
         app = await launch('single', 'embedded');
         const single = await openReview(app);
         assert.equal(await single.locator('.card').count(), 3);
-        await suggest(single, 'obsolete', 'Comment', 'Migration to embedded');
+        await suggest(single, 'obsolete', 'Comment', 'Keep existing sidecar');
         await single.getByText('Annotations saved.', { exact: true }).waitFor();
-        assert.ok((await fs.readFile(sourceFile, 'utf8')).startsWith(source + '\r\n\r\n---\r\n```json:annotation\r\n'));
-        await assert.rejects(fs.access(sidecar), { code: 'ENOENT' });
+        assert.equal(await fs.readFile(sourceFile, 'utf8'), source);
+        const existing = JSON.parse(await fs.readFile(sidecar, 'utf8'));
+        assert.equal(existing.entries.length, 5);
         await app.close();
         app = undefined;
 
+        // Start with an embedded review despite the sidecar preference.
+        const { buildDocument, splitDocument } = require('../simple-editor/contract.js');
+        const marked = '\uFEFF' + source;
+        await fs.writeFile(sourceFile, buildDocument(marked, existing));
+        await fs.unlink(sidecar);
         app = await launch('separate-again', 'sidecar');
         const separate = await openReview(app);
         assert.equal(await separate.locator('.card').count(), 4);
-        await suggest(separate, 'obsolete', 'Comment', 'Migration to sidecar');
+        await suggest(separate, 'obsolete', 'Comment', 'Keep existing embedded review');
         await separate.getByText('Annotations saved.', { exact: true }).waitFor();
-        assert.equal(await fs.readFile(sourceFile, 'utf8'), source);
-        assert.equal(JSON.parse(await fs.readFile(sidecar, 'utf8')).entries.length, 6);
+        await separate.locator('.card').filter({ hasText: 'Keep existing sidecar' }).getByRole('button', { name: 'Decline', exact: true }).click();
+        await separate.locator('.state-declined').waitFor();
+        // Saves are queued, so wait for the declined request to reach the file.
+        for (let i = 0; i < 50 && !(await fs.readFile(sourceFile, 'utf8')).includes('"declined"'); i++)
+            await new Promise(resolve => setTimeout(resolve, 100));
+        const saved = splitDocument(await fs.readFile(sourceFile, 'utf8'));
+        assert.equal(saved.body, marked);
+        const entries = JSON.parse(saved.raw).entries;
+        assert.equal(entries.length, 6);
+        assert.ok(entries.some(entry => entry.events.at(-1).outcome === 'declined'));
+        const { resolve } = require('../lib/resolver.cjs');
+        assert.equal(resolve(marked, entries.at(-1)).locationVerified, true);
+        await assert.rejects(fs.access(sidecar), { code: 'ENOENT' });
         console.log('PASS: VS Code theme, CRLF Markdown, inline annotations, clipboard, and both storage modes');
     } finally {
         if (app) {

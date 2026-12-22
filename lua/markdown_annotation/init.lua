@@ -1,6 +1,7 @@
 local M = {}
 local api = vim.api
 local storage = require('markdown_annotation.storage')
+local contract = require('markdown_annotation.contract')
 
 local function report(action)
   local ok, err = pcall(action)
@@ -72,7 +73,15 @@ local function byte_offset(text, index)
   return vim.str_byteindex(text, 'utf-32', index)
 end
 
-local function make_selection(body, first, last)
+local function to_lf(text)
+  return (text:gsub('\r\n', '\n'))
+end
+
+-- Payloads before 2.1.0 describe the original line endings.
+local function make_selection(body, first, last, use_lf)
+  if use_lf then
+    first, last, body = #to_lf(body:sub(1, first)), #to_lf(body:sub(1, last)), to_lf(body)
+  end
   local start = codepoints(body, first)
   local finish = codepoints(body, last)
   local prefix = byte_offset(body, math.max(0, start - 64))
@@ -81,42 +90,27 @@ local function make_selection(body, first, last)
     text = body:sub(first + 1, last),
     prefix = body:sub(prefix + 1, first),
     suffix = body:sub(last + 1, suffix),
-    revision = { sha256 = vim.fn.sha256(body), start = start, ['end'] = finish },
+    revision = { sha256 = vim.fn.sha256(body), start = start, ['end'] = finish,
+      lineEndings = use_lf and 'lf' or nil },
   }
 end
 
-local function save(doc, first, last, choice, input)
-  check_snapshot(doc)
-  local body, payload, embedded = storage.load(doc.source, doc.path)
-  if first >= last or last > #body then
-    error('Select nonempty text in the Markdown body.', 0)
-  end
+-- Another writer's clock may be ahead. Never move review time backward.
+local function review_time(payload)
   local now = os.date('!%Y-%m-%dT%H:%M:%SZ')
-  payload = payload or {
-    ['$schema'] = 'urn:markdown-annotation:document-comments:2.0.0',
-    schemaVersion = '2.0.0',
-    createdAt = now,
-    entries = {},
-  }
-  local entry = {
-    id = uuid(),
-    kind = choice.operation == 'comment' and 'comment' or 'text-edit',
-    operation = choice.operation,
-    createdAt = now,
-    section = { heading = '' },
-    selection = make_selection(body, first, last),
-    events = { { eventId = uuid(), type = 'created', timestamp = now } },
-  }
-  entry.selection.placement = choice.placement
-  if choice.operation == 'add' or choice.operation == 'reword' then
-    entry.value = input
-  elseif input ~= '' then
-    entry.comment = input
+  if not payload then return now end
+  local latest = contract.instant(payload.updatedAt)
+  if latest > contract.instant(os.date('!%Y-%m-%dT%H:%M:%SZ', os.time() + 300)) then
+    vim.notify('Review timestamps are ahead of this clock.', vim.log.levels.WARN)
   end
-  table.insert(payload.entries, entry)
-  payload.updatedAt = now
-  payload.editor = { name = 'Markdown Annotation for Neovim' }
+  return latest > contract.instant(now) and payload.updatedAt or now
+end
 
+-- Validate the whole review before it replaces the stored one.
+local function commit(doc, body, payload, embedded, original, action)
+  payload.editor = { name = 'Markdown Annotation for Neovim' }
+  local problem = contract.validate(payload)
+  if problem then error('Could not save the review: ' .. problem, 0) end
   local json = vim.json.encode(payload)
   if embedded then
     local start = doc.offsets[embedded.open + 1]
@@ -128,11 +122,44 @@ local function save(doc, first, last, choice, input)
       error('Could not update the embedded annotations while preserving the Markdown body.', 0)
     end
     api.nvim_buf_set_lines(doc.buffer, embedded.open, embedded.close - 1, true, { json })
-    vim.notify('Added an embedded annotation. Write the Markdown buffer to save it.')
+    vim.notify(action .. ' Write the Markdown buffer to save the embedded review.')
   else
-    storage.write_sidecar(doc.path, json)
-    vim.notify('Saved annotation to ' .. vim.fn.fnamemodify(doc.path, ':t') .. '.')
+    storage.write_sidecar(doc.path, json, original)
+    vim.notify(action .. ' Saved to ' .. vim.fn.fnamemodify(doc.path, ':t') .. '.')
   end
+end
+
+local function save(doc, first, last, choice, input)
+  check_snapshot(doc)
+  local body, payload, embedded, original = storage.load(doc.source, doc.path)
+  if first >= last or last > #body then
+    error('Select nonempty text in the Markdown body.', 0)
+  end
+  local now = review_time(payload)
+  payload = payload or {
+    ['$schema'] = 'urn:markdown-annotation:document-comments:2.1.0',
+    schemaVersion = '2.1.0',
+    createdAt = now,
+    entries = {},
+  }
+  local entry = {
+    id = uuid(),
+    kind = choice.operation == 'comment' and 'comment' or 'text-edit',
+    operation = choice.operation,
+    createdAt = now,
+    section = { heading = contract.heading_for(body, first, last) },
+    selection = make_selection(body, first, last, payload.schemaVersion == '2.1.0'),
+    events = { { eventId = uuid(), type = 'created', timestamp = now } },
+  }
+  entry.selection.placement = choice.placement
+  if choice.operation == 'add' or choice.operation == 'reword' then
+    entry.value = input
+  elseif input ~= '' then
+    entry.comment = input
+  end
+  table.insert(payload.entries, entry)
+  payload.updatedAt = now
+  commit(doc, body, payload, embedded, original, 'Added an annotation.')
 end
 
 local choices = {
@@ -160,7 +187,7 @@ local function add(doc, first, last)
         return
       end
       report(function()
-        if (choice.operation == 'comment' or choice.operation == 'add') and input == '' then
+        if choice.operation ~= 'delete' and input == '' then
           error('Enter text for the annotation.', 0)
         end
         save(doc, first, last, choice, input)
@@ -200,37 +227,90 @@ function M.add_visual()
   end)
 end
 
-local function locate(body, selection)
-  local revision = selection.revision
-  if type(revision) == 'table' and revision.sha256 == vim.fn.sha256(body) then
-    local ok, first, last = pcall(function()
-      return byte_offset(body, revision.start), byte_offset(body, revision['end'])
-    end)
-    if ok and first <= last and body:sub(first + 1, last) == selection.text then
-      return first + 1
+local function in_section(body, section, first, last)
+  if section.heading == '' then return true end
+  local function normalize(text) return (text:gsub('%s+', ' ')) end
+  for _, heading in ipairs(contract.headings(body)) do
+    if normalize(heading.name) == normalize(section.heading)
+      and heading.start <= first and heading.finish >= last then
+      return true
     end
   end
-  local prefix = type(selection.prefix) == 'string' and selection.prefix or nil
-  local suffix = type(selection.suffix) == 'string' and selection.suffix or nil
-  local text = (prefix or '') .. selection.text .. (suffix or '')
-  if text == '' then
-    if body == '' and prefix == '' and suffix == '' then
-      return 1
-    end
-    return
+  return false
+end
+
+-- Find the only place where text sits between its recorded contexts.
+local function find_unique(body, prefix, text, suffix)
+  local pattern = (prefix or '') .. text .. (suffix or '')
+  if pattern == '' then
+    return body == '' and prefix == '' and suffix == '' and 1 or nil
   end
   local result
-  local first, last = body:find(text, 1, true)
+  local first, last = body:find(pattern, 1, true)
   while first do
     if (prefix ~= '' or first == 1) and (suffix ~= '' or last == #body) then
-      if result then
-        return
-      end
+      if result then return end
       result = first + #(prefix or '')
     end
-    first, last = body:find(text, first + 1, true)
+    first, last = body:find(pattern, first + 1, true)
   end
   return result
+end
+
+-- Return a one-based position and how certain it is. This plugin finds literal
+-- text only. Use the browser editor or review.cjs for approximate matches.
+local function find_selection(body, entry)
+  local selection = entry.selection
+  local text, prefix, suffix, revision = selection.text, selection.prefix, selection.suffix, selection.revision
+  if revision and prefix and suffix and revision.sha256 == vim.fn.sha256(body)
+    and revision['end'] <= codepoints(body) then
+    local first, last = byte_offset(body, revision.start), byte_offset(body, revision['end'])
+    if body:sub(first + 1, last) == text and first >= #prefix
+      and body:sub(first - #prefix + 1, first) == prefix and body:sub(last + 1, last + #suffix) == suffix
+      and (prefix ~= '' or first == 0) and (suffix ~= '' or last == #body) then
+      if in_section(body, entry.section, first, last) then
+        return first + 1, 'Location verified.'
+      end
+      return first + 1, 'Found outside its recorded section. Review the location before editing.'
+    end
+  end
+  local source = find_unique(body, prefix, text, suffix)
+  if entry.operation ~= 'comment' and prefix and suffix then
+    local value = entry.operation == 'delete' and '' or entry.value
+    local before = selection.placement == 'before'
+    local add = entry.operation == 'add'
+    local done = find_unique(body, prefix .. (add and not before and text or ''), value,
+      (add and before and text or '') .. suffix)
+    if done and source then return nil, 'Both the original and the suggested text are present. Review them by hand.' end
+    if done then return done, 'The suggested change seems to be in place already. Do not apply it again.' end
+  end
+  if source then
+    return source, 'Matched by its text. Review the location before editing.'
+  end
+  return nil, 'No unique literal source match.'
+end
+
+local function locate(source, entry)
+  local use_lf = entry.selection.revision and entry.selection.revision.lineEndings == 'lf'
+  local body = use_lf and to_lf(source) or source
+  if use_lf and type(entry.value) == 'string' then
+    entry = vim.tbl_extend('force', entry, { value = to_lf(entry.value) })
+  end
+  local position, note = find_selection(body, entry)
+  if not position or body == source then
+    return position, note
+  end
+  -- Each LF before the match was CRLF or LF in the source. Walk both together.
+  local original = 1
+  for i = 1, position - 1 do
+    original = original + (body:sub(i, i) == '\n' and source:sub(original, original) == '\r' and 2 or 1)
+  end
+  return original, note
+end
+
+local function describe(entry)
+  local label = entry.selection.text:gsub('%s+', ' ')
+  return ('[%s] %s: %s'):format(contract.label(entry), entry.operation, vim.fn.strcharpart(label, 0, 80))
 end
 
 function M.list()
@@ -243,27 +323,24 @@ function M.list()
     end
     vim.ui.select(payload.entries, {
       prompt = 'Markdown annotations',
-      format_item = function(entry)
-        local status = entry.events[#entry.events].type
-        local label = entry.selection.text:gsub('%s+', ' ')
-        return ('[%s] %s: %s'):format(tostring(status), entry.operation, vim.fn.strcharpart(label, 0, 80))
-      end,
+      format_item = describe,
     }, function(entry)
       if not entry then
         return
       end
       report(function()
         check_snapshot(doc)
-        local position = locate(body, entry.selection)
+        local position, note = locate(body, entry)
         local details = { entry.operation }
         for _, field in ipairs({ 'comment', 'value' }) do
           if type(entry[field]) == 'string' then
             details[#details + 1] = field .. ': ' .. entry[field]
           end
         end
-        local latest = entry.events[#entry.events]
-        if type(latest.response) == 'string' then
-          details[#details + 1] = 'Response: ' .. latest.response
+        for _, event in ipairs(entry.events) do
+          if type(event.response) == 'string' then
+            details[#details + 1] = 'Response: ' .. event.response
+          end
         end
         if position and api.nvim_win_is_valid(doc.window) and api.nvim_win_get_buf(doc.window) == doc.buffer then
           for row = #doc.offsets, 1, -1 do
@@ -273,12 +350,109 @@ function M.list()
               break
             end
           end
-        elseif not position then
-          details[#details + 1] = 'No unique literal source match.'
+        end
+        local status = contract.status(entry)
+        if not position or (status ~= 'addressed' and status ~= 'deleted') then
+          details[#details + 1] = note
         end
         vim.notify(table.concat(details, '\n'), vim.log.levels.INFO, { title = 'Markdown Annotation' })
       end)
     end)
+  end)
+end
+
+local actions = {
+  { label = 'Reply', type = 'replied', prompt = 'Reply: ' },
+  { label = 'Addressed', type = 'addressed', outcome = 'completed', prompt = 'Response (optional): ' },
+  { label = 'Decline', type = 'addressed', outcome = 'declined', prompt = 'Reason (optional): ' },
+  { label = 'Reopen', type = 'submitted', prompt = 'Response (optional): ' },
+  { label = 'Delete', type = 'deleted', prompt = 'Reason (optional): ' },
+}
+
+local function append_event(doc, id, action, response)
+  check_snapshot(doc)
+  local body, payload, embedded, original = storage.load(doc.source, doc.path)
+  local entry
+  for _, candidate in ipairs(payload and payload.entries or {}) do
+    if candidate.id == id then entry = candidate end
+  end
+  if not entry then error('The annotation is no longer in the review.', 0) end
+  -- Replies and declined requests need 2.1.0. Commit rejects an incompatible review.
+  if action.type == 'replied' or action.outcome == 'declined' then
+    payload.schemaVersion = contract.version
+    payload['$schema'] = contract.urn .. contract.version
+  end
+  local now = review_time(payload)
+  local event = { eventId = uuid(), type = action.type, timestamp = now }
+  if payload.schemaVersion == contract.version then event.outcome = action.outcome end
+  if response ~= '' then event.response = response end
+  table.insert(entry.events, event)
+  payload.updatedAt = now
+  commit(doc, body, payload, embedded, original, 'Updated the annotation.')
+end
+
+function M.update()
+  report(function()
+    local doc = snapshot()
+    local _, payload = storage.load(doc.source, doc.path)
+    local entries = vim.tbl_filter(function(entry)
+      return contract.status(entry) ~= 'deleted'
+    end, payload and payload.entries or {})
+    if #entries == 0 then
+      vim.notify('No Markdown annotations to update.')
+      return
+    end
+    vim.ui.select(entries, { prompt = 'Update annotation', format_item = describe }, function(entry)
+      if not entry then return end
+      local addressed = contract.status(entry) == 'addressed'
+      local available = vim.tbl_filter(function(action)
+        if action.type == 'addressed' then return not addressed end
+        return action.type ~= 'submitted' or addressed
+      end, actions)
+      vim.ui.select(available, {
+        prompt = 'Action',
+        format_item = function(action) return action.label end,
+      }, function(action)
+        if not action then return end
+        vim.ui.input({ prompt = action.prompt }, function(input)
+          if input == nil then return end
+          report(function()
+            if action.type == 'replied' and input == '' then error('Enter a reply.', 0) end
+            append_event(doc, entry.id, action, input)
+          end)
+        end)
+      end)
+    end)
+  end)
+end
+
+function M.finalize(target)
+  report(function()
+    local doc = snapshot()
+    local body, payload = storage.load(doc.source, doc.path)
+    if select(2, storage.split(body)) then
+      error('Removing this review would expose an earlier embedded block.', 0)
+    end
+    local name = api.nvim_buf_get_name(doc.buffer)
+    local path = target ~= '' and vim.fn.fnamemodify(target, ':p')
+      or vim.fn.fnamemodify(name, ':r') .. '.clean.' .. vim.fn.fnamemodify(name, ':e')
+    -- 'wx' never replaces an existing file, including the review itself.
+    local fd, err = vim.uv.fs_open(path, 'wx', 420)
+    if not fd then error('Could not create the copy: ' .. err, 0) end
+    local written, write_err = vim.uv.fs_write(fd, body, 0)
+    vim.uv.fs_close(fd)
+    if written ~= #body then
+      vim.uv.fs_unlink(path)
+      error('Could not write the copy: ' .. tostring(write_err), 0)
+    end
+    local open = 0
+    for _, entry in ipairs(payload and payload.entries or {}) do
+      local status = contract.status(entry)
+      if status ~= 'addressed' and status ~= 'deleted' then open = open + 1 end
+    end
+    vim.notify('Saved a copy without annotations to ' .. path .. '.'
+      .. (open > 0 and (' It leaves out %d open request(s).'):format(open) or ''),
+      open > 0 and vim.log.levels.WARN or vim.log.levels.INFO)
   end)
 end
 

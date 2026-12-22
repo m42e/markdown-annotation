@@ -1,5 +1,28 @@
 # Changelog
 
+## Unreleased
+
+- Support schema 2.1.0 alongside 2.0.0, with optional reviewer names,
+  replies and nonempty edit values. See specification 2.2.0.
+- Share validation and resolution between the browser, VS Code and Node.
+  Add CLI commands to validate, resolve, merge and preview disjoint edits.
+- Offer cancellation, explicit merging and replacement when importing a sidecar.
+- Keep existing VS Code storage until explicitly migrated. Protect local
+  VS Code and Neovim sidecar commits with locks and snapshot checks.
+- Require context in 2.1.0 and keep revisions valid across line ending changes.
+- Record declined requests and links to the requests they replace.
+- Merge independent replies and ask for confirmation when nothing links two reviews.
+- Show a single match with changed surroundings as fuzzy. Flag edits that already
+  seem to be applied, and search long passages much faster.
+- Save a copy without annotations. Open `.markdown` files in the browser.
+- Add **Save Markdown Without Annotations** to VS Code. Keep a byte order mark in
+  VS Code revisions so that other tools can verify them.
+- Neovim: validate reviews in full, record section headings, label uncertain
+  locations, and add commands to update annotations and save a clean copy.
+- Record underlined headings and headings such as `C#` correctly in the browser.
+- Rename the resolver result `canApplyUnattended` to `locationVerified`.
+- Require revision verification and overlap checks in copied agent prompts.
+
 ## VS Code 1.2.0
 
 - Follow the active VS Code theme, including custom colors and high-contrast themes.

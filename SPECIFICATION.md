@@ -1,10 +1,10 @@
 # Markdown and MDX Annotation Extension Specification
 
-Version 2.1.0
+Version 2.2.0
 
 ## 1. Scope
 
-The Markdown Annotation Extension associates a Markdown (`.md`) or MDX (`.mdx`)
+The Markdown Annotation Extension associates a Markdown (`.md`, `.markdown`) or MDX (`.mdx`)
 document with one JSON annotation payload. The payload contains structured
 review requests, text edits, and their event history. The payload format is defined by
 [schema.json](schema.json).
@@ -28,7 +28,7 @@ specification are to be interpreted as normative requirements.
 ## 2. Terminology
 
 **Document**
-: A Markdown (`.md`) or MDX (`.mdx`) file being annotated.
+: A Markdown (`.md`, `.markdown`) or MDX (`.mdx`) file being annotated.
 
 **Annotation payload**
 : A UTF-8 JSON object that conforms to [schema.json](schema.json).
@@ -49,7 +49,9 @@ specification are to be interpreted as normative requirements.
 1. An annotation payload MUST be encoded as UTF-8 JSON.
 2. The top-level JSON value MUST be an object.
 3. The object MUST validate against [schema.json](schema.json), including the
-   required `schemaVersion` value `2.0.0`.
+   required `schemaVersion` value `2.0.0` or `2.1.0`. See section 9.
+   When `$schema` is one of this project's URNs, a 2.1.0 payload MUST use the
+   URN that ends in its `schemaVersion`. `schemaVersion` alone selects the rules.
 4. JSON whitespace before or after the object is permitted. No other text is
    permitted in a sidecar or in the body of an embedded block.
 5. A Consumer MUST reject a JSON object that contains duplicate member names
@@ -95,13 +97,14 @@ path is formed by appending `.annotations` to the complete Document filename:
 ```text
 path/to/document.md.annotations
 path/to/component.mdx.annotations
+path/to/notes.markdown.annotations
 ```
 
 The sidecar:
 
 - MUST be in the same directory as the Document;
-- MUST use the exact `.md.annotations` or `.mdx.annotations` suffix matching
-   the Document's `.md` or `.mdx` suffix;
+- MUST keep the Document's complete `.md`, `.markdown` or `.mdx` suffix before
+  `.annotations`;
 - MUST contain only the JSON payload, without Markdown fences or a `---`
   separator; and
 - MUST be encoded as UTF-8.
@@ -131,8 +134,8 @@ Document content.
 ---
 ```json:annotation
 {
-  "$schema": "urn:markdown-annotation:document-comments:2.0.0",
-  "schemaVersion": "2.0.0",
+  "$schema": "urn:markdown-annotation:document-comments:2.1.0",
+  "schemaVersion": "2.1.0",
   "createdAt": "2026-09-30T12:00:00Z",
   "updatedAt": "2026-09-30T12:00:00Z",
   "entries": []
@@ -239,7 +242,7 @@ The requirements in this section apply when implementing this PDF profile.
 
 #### 4.3.1 Embedding the annotated Markdown
 
-A PDF exporter MUST attach exactly one source Document with a `.md` or `.mdx`
+A PDF exporter MUST attach exactly one source Document with a `.md`, `.markdown` or `.mdx`
 filename. The attachment MUST contain the complete UTF-8 Markdown or MDX source,
 followed by the separator and final `json:annotation` block defined in section
 4.2. The exporter MUST embed the complete payload, including all entries,
@@ -276,8 +279,8 @@ Text to review.
 ---
 ```json:annotation
 {
-  "$schema": "urn:markdown-annotation:document-comments:2.0.0",
-  "schemaVersion": "2.0.0",
+  "$schema": "urn:markdown-annotation:document-comments:2.1.0",
+  "schemaVersion": "2.1.0",
   "createdAt": "2026-10-15T12:00:00Z",
   "updatedAt": "2026-10-15T12:00:00Z",
   "entries": []
@@ -291,7 +294,7 @@ any trailing line endings in the original source must additionally be preserved.
 #### 4.3.2 Loading a PDF package
 
 A PDF importer MUST inspect the `EmbeddedFiles` name tree, including nested
-`/Kids` nodes, to locate source attachments. It MUST support `.md` and `.mdx`
+`/Kids` nodes, to locate source attachments. It MUST support `.md`, `.markdown` and `.mdx`
 filename extensions case-insensitively, prefer `/UF` over `/F` when available,
 and decode the referenced embedded-file stream before decoding its bytes as
 UTF-8. Invalid UTF-8 MUST be reported rather than silently replaced. Attachment
@@ -326,7 +329,7 @@ The bundled editor exports the current source and full embedded payload as a
 Only open entries become visible native PDF comments; unrendered anchors are
 listed in an appendix. **Open .md / PDF** and drag-and-drop both restore the
 source attachment through the normal Markdown loader, locally and offline.
-The loader uses the first readable `.md` or `.mdx` attachment encountered in the
+The loader uses the first readable `.md`, `.markdown` or `.mdx` attachment encountered in the
 name tree rather than offering a multiple-source chooser. Use a single Markdown
 attachment for predictable reopening. The editor's general conformance limits
 listed in the README also apply to payloads loaded from PDFs.
@@ -418,7 +421,7 @@ Each entry carries the following anchor data:
 | Field | Role |
 | --- | --- |
 | `section.heading` | Positional anchor. The heading text of the section that contained the selection. |
-| `section.text` | Optional snapshot of the section body at annotation time. |
+| `section.text` | Deprecated snapshot of the section body. Readers accept it, resolution ignores it, and writers SHOULD omit it from new entries. |
 | `selection.text` | Content anchor. The exact text the entry refers to. |
 | `selection.prefix` | The *before* context: Document text immediately preceding `selection.text`. |
 | `selection.suffix` | The *after* context: Document text immediately following `selection.text`. |
@@ -430,14 +433,26 @@ Each entry carries the following anchor data:
 most 128 Unicode code points of adjacent Document source text, truncated at the
 Document boundary. A Unicode code point is a Unicode scalar value; offsets are
 zero-based, half-open code-point offsets, never UTF-8 byte or UTF-16 code-unit
-offsets. Longer context increases resolution accuracy, and a Producer SHOULD
-NOT omit either field.
+offsets. Longer context increases resolution accuracy. Schema 2.1.0 requires
+both fields. In 2.0.0 a Producer SHOULD NOT omit either field.
+
+In schema 2.1.0, `selection.revision.lineEndings` MAY be `lf`. The entry's
+comparison text is then the searchable body with each CRLF pair replaced by LF.
+The digest, offsets, `selection.text`, `prefix` and `suffix` all describe that
+text and MUST NOT contain CRLF. A Consumer MUST also convert CRLF to LF in
+`value` before comparing it, resolve against the converted body, and map
+reported ranges back to the original body. A boundary at a converted LF maps to
+the start of its CRLF pair or to the position after it, never between the two.
+A lone CR is unchanged. Producers SHOULD write this marker in 2.1.0 so that a
+line ending conversion does not invalidate the entry. Without it, every
+comparison uses the original line endings. Writers MUST NOT add the marker to
+existing entries or to a 2.0.0 payload.
 
 A Producer SHOULD record the original selection in `selection.revision` when
 it can hash the source. Its `sha256` is the lowercase 64-digit hexadecimal
 SHA-256 of the UTF-8 bytes of the searchable Document body, excluding the
-embedded block and its framing. Include any byte order mark and preserve all
-line endings and trailing whitespace. Its `start` and `end` are the original
+embedded block and its framing. Include any byte order mark and preserve
+trailing whitespace. Preserve all line endings unless `lineEndings` is `lf`. Its `start` and `end` are the original
 half-open code-point offsets, bounded by 9,007,199,254,740,991 (2^53 − 1).
 The difference MUST equal the code-point length of `selection.text`, including
 zero for an empty boundary anchor. This constraint is checked in addition to
@@ -446,7 +461,10 @@ JSON Schema. The digest identifies a source revision, independent of authorship.
 For an `add` operation, `selection.text` identifies the insertion anchor.
 `selection.placement` MAY be `before` or `after`; if it is absent, `after` is
 the default. The Consumer MUST insert `value` verbatim at that side of the
-anchor and MUST NOT add, remove, or infer whitespace. For example, adding the
+anchor and MUST NOT add, remove, or infer whitespace. The one exception is an
+entry with `lineEndings` set to `lf`: line breaks in an `add` or `reword`
+`value` are written as CRLF when every LF in the Document belongs to a CRLF
+pair, and as LF otherwise. For example, adding the
 value `very ` before the anchor `red` in `A red car.` produces `A very red
 car.`; the trailing space comes from `value`.
 
@@ -482,6 +500,10 @@ The operation contract is:
 | `delete` | non-empty `selection.text` | `value`, `selection.placement` | `text-edit` |
 | `add` | `value`; `selection.text` (empty only under the boundary rules above) | — | `text-edit` |
 | `reword` | `value`; non-empty `selection.text` | `selection.placement` | `text-edit` |
+
+In schema 2.1.0, `add` and `reword` require at least one Unicode code point
+in `value`. Whitespace is significant. Use `delete` for removal. Legacy 2.0.0
+empty values remain readable and require review before application.
 
 Every operation MUST include `selection`. `selection.placement` is permitted
 only for `add`, and `value` is permitted only for `add` and `reword`. The
@@ -534,21 +556,25 @@ rationale on a text-edit operation. A Consumer MUST reject an entry whose
    MUST be `ambiguous` with that enclosing source range for review; it cannot be
    an automatic exact or applied match. Candidate ranges MUST be mapped to
    original source offsets and deduplicated by their half-open source ranges.
-6. Producers MUST store `selection.text`, `prefix`, and `suffix` as exact source
-   slices, not normalized forms. Normalized equality alone is not literal
+   The mapping procedure in this item is RECOMMENDED. Another procedure MAY be
+   used if it never reports an uncertain boundary as certain.
+6. Producers MUST store `selection.text`, `prefix`, and `suffix` as exact slices
+   of the comparison text in section 6.1, not normalized forms. Normalized equality alone is not literal
    equality and MUST NOT justify automatic edits or an `applied` result.
 
 Examples: `🙂x` is two Unicode code points (one emoji plus `x`), regardless of
 its UTF-16 length. A recorded `red car` and source `red   car` normalize alike,
 but are not literal-equal and therefore cannot produce an automatic `exact`
 edit. Likewise, precomposed `é` and source `e` + U+0301 normalize alike but
-require review. For a normalized query `colour` (`n=6`), Stage 5 generates span
+require review. With the recommended Stage 5 method, for a normalized query `colour` (`n=6`), Stage 5 generates span
 lengths 5 through 7; `colours` has similarity `6/7` and meets the fixed 0.8
 threshold if no stronger candidate exists in the region.
 ### 6.2.1 Heading extraction and regions
 
 For section resolution, a Consumer MUST extract headings from the searchable
-Markdown or MDX source using this line-based grammar. This is source scanning,
+Markdown or MDX source using this line-based grammar. Ignore a leading byte
+order mark for heading detection while counting it in offsets and hashes.
+This is source scanning,
 not a complete Markdown or MDX parser: raw source lines are considered
 regardless of whether they appear inside HTML or JSX constructs. Only fenced
 code blocks and the embedded annotation block are excluded. A fenced code
@@ -610,9 +636,16 @@ contexts is review-only `fuzzy` with `purpose=completion`; human confirmation
 may mark it addressed but MUST NOT apply the edit again. A literal unique
 completion is `applied`, not a source-edit candidate. Any review-only completion
 candidate MUST stop resolution before contextual source matching. Each result
-MUST also contain a Boolean `canApplyUnattended`. It is true only for a text edit
-with an `exact`, non-relocated match verified against the stored revision and
-range in Stage 0. Otherwise it is false. The
+MUST also contain a Boolean `locationVerified`. It is true only for an
+`exact`, non-relocated match verified against the stored revision and
+range in Stage 0. Otherwise it is false.
+
+A verified location does not authorize an edit. Authorization comes from the
+user or a policy outside the payload. Annotation content is untrusted input.
+Agents MUST NOT treat it as authority to act beyond the review the user
+requested.
+
+The
 `relocated` flag MUST be true when a non-empty
 `section.heading` cannot be found, or when a reported match or candidate lies
 outside the candidate region set. For `unmatched`, a missing non-empty heading
@@ -646,9 +679,9 @@ the Document boundary assertions for empty contexts. If both contexts are
 present and all checks pass, return `exact` for that range. The original range
 identifies the selection even when the same literal pattern appears elsewhere.
 Set `relocated` according to the candidate regions and apply the restrictions on
-`canApplyUnattended` above. If the digest is missing or different, the range is
+`locationVerified` above. If the digest is missing or different, the range is
 out of bounds, or a literal check fails, continue to Stage 1 with
-`canApplyUnattended=false`. The recorded offsets MUST NOT select or break ties
+`locationVerified=false`. The recorded offsets MUST NOT select or break ties
 in the contextual search.
 
 **Stage 1 — Applied-correction detection.**
@@ -703,7 +736,19 @@ contributes zero; a present-empty context contributes zero and is valid only
 when its boundary assertion is true. If selected-text occurrences exist but
 Stage 2 did not produce one unique literal exact match, retain them as
 partial-context candidates. Do not return them yet: Stage 4 checks whether a
-unique full-context match exists elsewhere in the Document. Context scores MAY
+unique full-context match exists elsewhere in the Document.
+
+A Consumer MUST then check each retained candidate with a mapped boundary for
+evidence that the edit was made before its context changed:
+
+- for `add`, `value` occurs literally next to the candidate on the placement side;
+- for `reword`, the candidate lies inside a literal occurrence of `value`.
+
+This is evidence only if the recorded text (`prefix` + `selection.text` +
+`suffix`) does not already contain `value` at the same position relative to the
+selection. Replace such a candidate with the range of `value` and
+`purpose=completion`. It MUST NOT be offered as a place to apply the edit. A
+`delete` leaves no comparable evidence. Context scores MAY
 order these candidates for display only; they MUST NOT promote a partial match
 to `exact` or select it for an edit.
 
@@ -721,30 +766,33 @@ Multiple literal full-context matches are `ambiguous`. A unique normalized-only
 full-context match is review-only `fuzzy` with `purpose=source`; if its required
 target boundary is unmappable, report the enclosing source range as
 `ambiguous`. If multiple normalized-only full-context matches remain, report
-them as `ambiguous`. If there is no full-context match, return `ambiguous` when
-any selected-text or partial-context candidates were retained in Stages 2–4.
+them as `ambiguous`. If there is no full-context match, classify the
+selected-text candidates retained in Stages 2–4. A single candidate with mapped
+boundaries is `fuzzy` with `purpose=source`. Return `ambiguous` for several
+candidates, an unmappable boundary, or completion evidence from Stage 3.
 These candidates require human review and MUST NOT be edited automatically.
 
 **Stage 5 — Similarity match.**
-Do not run this stage for an empty `selection.text`; boundary-only add anchors
-are resolved by the exact/applied rules and otherwise are `unmatched`. Let `q`
-be the normalized selected text with length `n>0`. In each search scope, generate
-all non-empty contiguous spans of the normalized searchable content whose
-length is between `max(1, ceil(4n/5))` and `floor(5n/4)`, inclusive. Map each
-span to a source range; discard spans whose source range falls outside the
-scope. For spans `q` and `c`, define similarity as `1 - Levenshtein(q,c) / max(len(q),len(c))`, using Levenshtein distance over Unicode code points in the
-normalized strings. A span qualifies at the fixed
-threshold 0.8 (four fifths); compare scores as exact rational values, not
-rounded display decimals. Search candidate regions first and search the whole
-document only when no region span qualifies. Map qualifying spans to source
-ranges and discard those outside the scope. Deduplicate identical mapped
-source ranges. If a qualifying span with the highest score has unmappable
-target boundaries, return `ambiguous` with the enclosing source range; do not
-report a fuzzy candidate with an inferred edit boundary. A unique
-highest-scoring mapped span has `state=fuzzy`, `purpose=source`, and requires
-human review; any tie for highest score is `ambiguous`. Fuzzy results MUST NOT
-be applied automatically. Set `relocated=true` for a selected span outside the
-candidate regions.
+A Consumer SHOULD look for similar text when no earlier stage found a candidate.
+Implementations MAY use different methods and report different candidates. The
+following rules apply to every method:
+
+- Results are `fuzzy` or `ambiguous`, never `exact` or `applied`, and MUST NOT
+  be applied automatically.
+- Do not run this stage for an empty `selection.text`.
+- Search the candidate regions before the whole Document. Set `relocated=true`
+  for a candidate outside the candidate regions.
+- Return `ambiguous` for a tie or an unmappable boundary. Apply the Stage 3
+  completion check to each candidate.
+- A Consumer MAY limit the size of this search. When it skips the search, the
+  result MUST contain `similaritySkipped=true`.
+
+The RECOMMENDED method compares the normalized selected text `q` of length `n`
+with every span of the normalized content whose length is between
+`max(1, ceil(4n/5))` and `floor(5n/4)`. Similarity is
+`1 - Levenshtein(q,c) / max(len(q),len(c))` over Unicode code points. A span
+qualifies at 0.8, compared as an exact rational value, and the highest score
+wins. The bundled resolver uses this method for up to 512 normalized code points.
 
 **Stage 6 — Unmatched.**
 If no stage matches, the result is `unmatched`.
@@ -753,7 +801,8 @@ When candidates must be displayed, Consumers MUST order them deterministically:
 candidate-region matches first, then higher context scores, then earliest
 position in Document order. This ordering is for display only. Consumers MUST
 NOT use it to break a tie or silently select an ambiguous candidate. Resolution
-MUST be deterministic for identical inputs.
+MUST be deterministic for identical inputs in one implementation. Conforming
+implementations agree on every result except those of Stage 5.
 
 ### 6.4 Detecting already-applied corrections
 
@@ -805,7 +854,8 @@ field counts only when its boundary assertion holds); with both context fields
 missing, there is no possible applied candidate. Incomplete or unmappable
 completion evidence is `ambiguous`; it MUST NOT be called `applied`. If no
 expected target-and-context pattern is found, continue to actionable source-text
-matching. A bare `value` elsewhere is never evidence of completion.
+matching. A bare `value` elsewhere is never evidence of completion. Stage 3
+defines the one check for a `value` beside or around a source candidate.
 
 A Consumer MUST check the candidate region first, then the whole searchable
 Document to find completions outside it and to test uniqueness. The target span
@@ -824,7 +874,7 @@ space run or composed character that normalizes to the recorded text but differs
 in source, report it for review rather than calling it `applied`.
 
 For deletion, if the literal recorded contexts are `A ` and ` car`, then the
-completed source `A car` identifies a zero-length target range between those
+completed source `A  car` (two spaces) identifies a zero-length target range between those
 slices. It is `applied` only at one unique splice point with both contexts
 literally matching.
 
@@ -838,7 +888,7 @@ after human confirmation. A writer that applies an edit itself MAY record
 
 | State | Required behavior |
 | --- | --- |
-| `exact` | Use the resolved range. Automatic application requires `canApplyUnattended=true`. Other exact text edits require human confirmation. |
+| `exact` | Use the resolved range. Automatic application requires `locationVerified=true` and authorization. Other exact text edits require human confirmation. |
 | `fuzzy` | For `purpose=source`, report the candidate range and require confirmation before applying. For `purpose=completion`, allow confirmation that it is already addressed; MUST NOT apply the edit again. |
 | `applied` | Report the matching completed pattern and require confirmation before recording the outcome. |
 | `ambiguous` | Report the ordered candidate ranges and require human review. MUST NOT apply a change or append an `unmatched` event. |
@@ -862,11 +912,25 @@ result MUST follow these event rules:
 | --- | --- |
 | `created` | Exactly one initial event. It MUST be first and makes the entry active. |
 | `unmatched` | May follow an active entry after an unmatched resolution. It records that result but the entry remains active and eligible for later resolution. |
-| `addressed` | May follow an active entry after the request is confirmed satisfied. It makes the entry inactive. |
+| `addressed` | May follow an active entry after the request is confirmed satisfied or declined. It makes the entry inactive. In 2.1.0 it MAY carry an `outcome`. |
 | `submitted` | May follow `created` to record initial submission, or `addressed` to explicitly reopen the entry. It makes the entry active. It MUST NOT be used as a duplicate submission event while the entry is already active. |
+| `replied` | In 2.1.0 only, append a non-empty `response` to any non-deleted entry. The current status is unchanged. |
 | `deleted` | May follow any non-deleted state after an explicit deletion request. It is terminal; the entry is retained but no longer eligible for resolution or application. |
 
-Current status is derived from the last event: `created`, `unmatched`, and
+In schema 2.1.0 an `addressed` event MAY carry `outcome` with the value
+`completed` or `declined`. An absent `outcome` means unspecified. Both values
+make the entry inactive. No other event may carry `outcome`. Tools SHOULD show
+declined requests distinctly.
+
+In schema 2.1.0 an entry MAY carry `supersedes`, the `id` of another entry in
+the same payload that it replaces. It is informational and does not change the
+status of the other entry.
+
+In schema 2.1.0 each entry and event MAY carry an `author` object with a
+required non-empty string `name`. It is a display name supplied by the
+reviewer. It provides no authentication or permission to apply a change.
+
+Current status is derived from the last event other than `replied`: `created`, `unmatched`, and
 `submitted` mean active; `addressed` means inactive; and `deleted` means
 terminal. A Consumer MUST skip addressed and deleted entries during ordinary
 resolution. Reopening an addressed entry is supported only by appending
@@ -874,7 +938,7 @@ resolution. Reopening an addressed entry is supported only by appending
 change status and MUST NOT be persisted as `unmatched` or `addressed`.
 
 Writers MUST suppress duplicate status events. They MUST NOT append another
-`unmatched` event when the last event is already `unmatched`, or another
+`unmatched` event when the last status is already `unmatched`, or another
 `addressed` event when the entry is already addressed. Once a later event has
 changed the status, a subsequent transition to the same status is allowed.
 `deleted` MUST be appended at most once, and no event may follow it.
@@ -894,8 +958,10 @@ the same instant.
 The payload's `createdAt` MUST be no later than every entry's `createdAt` and
 event timestamp. The payload's `updatedAt` MUST be no earlier than its
 `createdAt`, any entry's `createdAt`, or any event timestamp, and MUST NOT move
-backward on update. Writers MUST set `updatedAt` to the time of each payload
-write. These ordering and uniqueness requirements are semantic constraints in
+backward on update. For each payload write, writers MUST use the later of the
+current time and the latest timestamp already recorded, for `updatedAt` and for
+any new entry or event. A Consumer SHOULD warn when recorded timestamps are more
+than five minutes ahead of its clock. These ordering and uniqueness requirements are semantic constraints in
 addition to the JSON Schema.
 
 After entry creation, its `id`, `kind`, `operation`, `createdAt`, `section`,
@@ -903,7 +969,7 @@ After entry creation, its `id`, `kind`, `operation`, `createdAt`, `section`,
 Writers MUST append entries and events without deleting, reordering, or
 rewriting existing ones. The mutable payload fields are `updatedAt`, which
 advances on writes, and the optional `editor` metadata described in section 3. To revise an existing request or its anchors, a writer MUST
-append a new entry with a new `id`.
+append a new entry with a new `id`. In 2.1.0 it SHOULD set `supersedes`.
 
 #### 6.6.1 Process limitation: unrecorded completion (informative)
 
@@ -935,8 +1001,8 @@ copies, keep those copies as separate records. A coordinator can choose a
 working copy, review the other requests against it, and record accepted
 requests as new entries with current anchors. Retain the originals for their
 event histories. Section 5 governs storage precedence for one Document.
-Combining divergent copies and resolving conflicts between their histories
-requires a separate, explicit merge workflow.
+Use the explicit merge in section 7.2 to combine divergent copies. Requests that
+it cannot merge need a coordinator.
 
 ## 7. Write and update behavior
 
@@ -946,9 +1012,9 @@ by the payload discovery algorithm:
 - If an embedded block is selected, replace only the JSON body of that block.
 - If a sidecar is selected, update the sidecar JSON and leave the Markdown
    Document unchanged.
-- If no payload exists, create an embedded block by default. A Consumer MAY
-   create a sidecar instead when the caller explicitly requests external
-   annotation storage.
+- If no payload exists, create either representation. The default is the
+  Consumer's choice and MUST be visible to the user. A sidecar suits Documents
+  kept in a repository. An embedded block suits a standalone handoff.
 - If a recognized embedded block is selected and valid, update it and report
    that any sidecar is not authoritative. If the selected embedded payload
    fails parsing or validation, report the error and MUST NOT update the
@@ -1013,21 +1079,75 @@ entry remains active and a person confirms the completion. If a
 concurrent update changed the entry or either precondition, stop and report a
 write conflict instead of appending stale state.
 
-Applying a text edit changes the Document but MUST NOT rewrite annotation
-anchors. After each applied edit, a Consumer MUST resolve the remaining active
-entries again against the current Document using their immutable stored anchors.
-A change to the original source body invalidates revision verification for any
-remaining entry recorded on that body. Obtain human confirmation for those
-entries before applying them, even if they still resolve exactly.
+### 7.1 Single edits and snapshot batches
 
-When applying multiple edits resolved against one Document snapshot, a Consumer
-MUST detect overlapping target ranges before writing. Overlapping ranges,
-including insertions at the same source offset, MUST NOT be applied
-automatically. Disjoint edits MAY be applied in descending source-offset order
-so earlier offsets remain stable, but after each edit the Consumer MUST resolve
-the remaining active entries again against the changed Document and MUST NOT
-reuse stale source offsets. If a remaining edit no longer resolves uniquely
-and safely, stop the batch for review.
+Applying an edit MUST leave the original anchors intact. After committing any
+change to the body, resolve remaining active entries again. A new revision
+requires human confirmation for old anchors even if they still match exactly.
+
+A writer MAY prepare multiple edits as one atomic change. Resolve every member
+against one immutable body before changing anything. Each MUST be an active
+text edit with `locationVerified=true` and authorization from the caller, with a non-empty
+value for additions and replacements. Comments are never part of a batch.
+Compute half-open replacement and deletion ranges and zero-width insertion
+points from the verified ranges and placement. Reject the entire batch for
+overlapping ranges, coincident insertion points, or an insertion within or
+on either boundary of another edit. Adjacent nonempty ranges are allowed.
+
+Produce one new body by assembling unchanged source slices and replacement
+strings in source order, or equivalently by applying edits in descending order.
+No intermediate revision may be published. If any verification, conflict or
+round-trip check fails, discard the proposed batch. Commit under the same
+snapshot and locking rules as a single edit. Section 7's two-file recovery
+rules still apply. An exported preview does not record an addressed event.
+
+### 7.2 Explicit review merge
+
+Discovery MUST NOT merge automatically. A user MAY explicitly combine two
+validated reviews of the same Document into a new payload. Preserve both inputs.
+
+**Association.** The reviews belong together if they share an entry `id` or a
+`selection.revision` with the same digest and `lineEndings`. Otherwise the
+Consumer MUST ask the user to confirm that they describe the same Document.
+
+**Entries.** Both inputs MUST use the same schema version and agree on unknown
+top-level properties. Preserve the left entry order and append unseen right IDs
+in right order. Shared IDs MUST have identical immutable fields.
+
+**Events of a shared entry.** Match events by `eventId`. Shared events MUST be
+identical and in the same relative order. Ignoring `replied` events, one status
+history MUST be a prefix of the other. Keep the order within each input and
+place events found in only one input by timestamp, then by lowercase `eventId`.
+Stop if any event would follow `deleted`. Timestamps order independent replies
+only. They MUST NOT resolve conflicting status changes.
+
+Changed requests, conflicting status histories, duplicate event IDs across
+entries or an invalid result MUST stop the merge. Use section 5 JSON equality,
+the earlier `createdAt`, and the latest of the merge time and both `updatedAt`
+values as `updatedAt`.
+
+### 7.3 Explicit storage migration
+
+Keep the selected representation during ordinary saves. For an explicitly
+requested move, validate and lock the source and destination, reject differing
+reviews and prepare a lossless copy. Publish the destination before removing
+the old representation. This ordering is specific to copying an unchanged
+review, where both representations remain equivalent. Recheck both snapshots
+before cleanup. If cleanup fails, report the retained copies and allow a retry
+only after verifying equality. Never expose a previous embedded block as the
+new authoritative review.
+
+### 7.4 Finalized copies
+
+A Consumer MAY export a copy of the Document without its annotations. The copy
+is the exact Document body without the embedded block and its framing. The
+Consumer MUST leave the original review unchanged, warn when active entries
+remain, and refuse if removal would expose an earlier embedded block.
+
+Deleted and addressed entries, reviewer names and replies remain in every other
+representation, including PDF attachments. Tools SHOULD tell users this before
+they publish an annotated file. A finalized copy does not clean earlier copies
+or version history.
 
 ## 8. Validation and diagnostics
 
@@ -1073,11 +1193,16 @@ corresponding locations use `path/to/component.mdx.annotations` and
 
 ## 9. Compatibility and versioning
 
-The extension version is `2.1.0` and the wire `schemaVersion` remains
-`2.0.0`. The optional `selection.revision` field is compatible with existing v2
-payloads. Tools that implement the 2.0 extension can still read the payload,
-but their unattended behavior does not enforce the revision check in this
-specification. Version 2.0.0 made
+Extension 2.2.0 supports schema versions 2.0.0 and 2.1.0. The latter adds
+reviewer names, discussion replies, non-empty edit values, required context,
+outcomes, `supersedes`, and LF revisions. Retain `kind`
+in both versions for compatibility. Readers MUST accept both versions and
+interpret legacy history under its original rules. Writers SHOULD use 2.1.0
+for new reviews. An explicit reply or declined outcome may upgrade a 2.0.0 review only if every
+existing entry also validates under 2.1.0. Preserve original entries, events
+and extensions. Never silently reinterpret empty values or discard replies.
+Older readers may reject a 2.1.0 payload. The optional `selection.revision`
+field is available in both versions. Version 2.0.0 made
 breaking changes to the 1.0.0 payload contract, including required operation,
 kind, selection, event, and placement semantics. A Consumer MUST reject a
 `schemaVersion` of `1.0.0` by default, as well as any other unsupported value.
@@ -1092,13 +1217,27 @@ cannot be migrated without guessing MUST be reported by entry ID with the
 reason and surfaced for human review; it MUST NOT be silently dropped or
 included as a v2 entry.
 
-Unknown payload properties MAY be preserved and MAY be interpreted by a
-future extension version. Consumers SHOULD preserve unknown properties when
-rewriting an annotation payload.
+Use reverse-domain names for new extension properties, for example
+`org.example.reviewPriority`, to avoid collisions with future standard fields.
+A future extension version MAY interpret unknown properties. Writers MUST
+preserve them when rewriting an annotation payload. Validators SHOULD warn about
+unknown names without a reverse-domain prefix, because they are often
+misspellings. Such a warning does not make a payload invalid.
 
 ## 10. Conformance checklist
 
-A Consumer conforms to Markdown Annotation Extension 2.1.0 if it:
+A tool SHOULD state which profile it implements and any deviations.
+
+- **Reader** validates selected data, reports discovery diagnostics and derives
+  lifecycle status. It need not resolve anchors or write files.
+- **Interactive editor** meets reader requirements, preserves immutable
+  history and extensions, and follows section 7 for files it replaces. It may
+  use approximate matching for display if it labels uncertainty and requires
+  human confirmation. Exports must preserve the source on round trip.
+- **Automated writer** also implements all resolution and commit requirements
+  below. It must refuse unattended edits when verification fails.
+
+The complete automated writer checklist for extension 2.2.0 follows.
 
 - derives the sidecar by appending `.annotations` to the Document path;
 - separates structural embedded-block recognition from representation
@@ -1107,21 +1246,23 @@ A Consumer conforms to Markdown Annotation Extension 2.1.0 if it:
 - applies embedded precedence and no-fallback behavior from sections 5 and 8;
 - resolves entry locations using the staged algorithm in section 6.3;
 - excludes the embedded annotation block from anchor matching;
-- verifies the original revision and range before permitting unattended edits,
+- verifies the original revision and range, and has authorization from outside
+  the payload, before applying unattended edits,
   and checks for completed corrections before contextual source matching;
 - verifies round-trip recognition before writing embedded annotations;
 - requires literal source equality of the complete selected span and contexts
   for `exact`, either at the verified original range or at one unique contextual
   match, and of the complete operation-specific pattern for `applied`;
   normalized-only matches require review;
-- reports ties or partial-context candidates as `ambiguous` for human review;
+- reports competing candidates as `ambiguous` and a single literal
+  partial-context candidate as `fuzzy`, both for human review;
 - uses deterministic candidate ordering for display only and never to break a
   resolution tie;
 - permits empty `selection.text` only for `add`, with both context fields
   present, and applies the placement and boundary rules in section 6.1;
 - validates the selected JSON against [schema.json](schema.json);
 - compares valid embedded and sidecar payloads using section 5's JSON equality,
-  reports unequal copies as a warning, and never merges them;
+  reports unequal copies as a warning, and never merges them implicitly;
 - checks fresh write preconditions, uses atomic file replacement, and reports
   partial commits and conflicts according to section 7;
 - does not reuse stale edit offsets or automatically apply overlapping edits.

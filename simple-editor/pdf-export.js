@@ -377,7 +377,7 @@ window.extractMarkdownFromPdf = async function (bytes) {
             const spec = pairs.lookup(i + 1, PDFDict);
             const filename = spec.lookup(key('UF')) || spec.lookup(key('F')) || pairs.lookup(i);
             const name = filename?.decodeText?.();
-            if (!/\.(md|mdx)$/i.test(name || '')) continue;
+            if (!/\.(md|mdx|markdown)$/i.test(name || '')) continue;
             const ef = spec.lookupMaybe(key('EF'), PDFDict);
             const stream = ef?.lookup(key('UF')) || ef?.lookup(key('F'));
             if (!(stream instanceof PDFRawStream)) continue;
@@ -392,6 +392,6 @@ window.extractMarkdownFromPdf = async function (bytes) {
         return null;
     }
     const result = read(root);
-    if (!result) throw new Error('This PDF has no attached Markdown (.md or .mdx) file.');
+    if (!result) throw new Error('This PDF has no attached Markdown (.md, .mdx or .markdown) file.');
     return result;
 };

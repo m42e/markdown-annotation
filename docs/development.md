@@ -1,5 +1,11 @@
 # Development and releases
 
+## Check compatibility
+
+Run the [shared fixtures](../tests/fixtures/README.md) with Node and Neovim.
+Run `python3 tests/test_schema.py` with `jsonschema[format]` installed to
+check both wire versions. The [Node tools](reference.md) also work offline.
+
 ## Develop the VS Code extension
 
 To try the extension from this checkout, start a VS Code Extension Development

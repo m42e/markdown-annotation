@@ -3,7 +3,7 @@
 [Resolution cases](resolution.json) contain a searchable Markdown body and an
 active entry. To validate a whole payload, supply the entry ID, matching
 operation kind, timestamps, and a single initial created event. The expected
-result includes the state, relocation flag, unattended-write eligibility, and
+result includes the state, relocation flag, `locationVerified` flag, and
 ordered candidates with their purpose and half-open Unicode code-point offsets.
 Read-only resolution must leave the input unchanged. A completion candidate
 never authorizes another application of the proposed edit.
@@ -14,10 +14,14 @@ must recover the exact original body and payload. With failures, the writer
 must report the embedding error and leave the source unchanged. An explicitly
 requested sidecar is still available.
 
-Run the bundled editor's cases with Node 18 or later.
+[History cases](history.json) exercise status transitions in both Neovim and
+the JavaScript validator. Browser and Node resolution now use the same source
+and run all resolution cases, including older fixtures marked `editor: false`.
 
-    node --test tests/test_annotation_contract.cjs
+    node --test tests/test_annotation_contract.cjs tests/test_contract.cjs tests/test_resolver.cjs tests/test_storage.cjs
+    nvim --headless -u NONE -i NONE -l tests/test_neovim.lua
 
-Resolution cases with an `editor` value of `false` exercise normative
-normalization behavior beyond the lightweight browser resolver. They remain
-fixtures for conforming resolvers.
+[Payload cases](payloads.json) edit a valid 2.1.0 payload and state whether the
+result is valid in 2.1.0 and 2.0.0. The `raw` cases check JSON parsing.
+[Section cases](sections.json) give the heading a producer must record for the
+last occurrence of the selected text. The JavaScript and Neovim tests run both.

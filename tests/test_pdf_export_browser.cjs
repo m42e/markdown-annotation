@@ -97,10 +97,20 @@ const path = require('path');
         const restoredDraft = await page.evaluate(async () => {
             await state.bodyDigest;
             const entry = state.payload.entries[0];
-            return { body: state.body, verified: state.resolved.get(entry.id).canApplyUnattended };
+            return { body: state.body, verified: state.resolved.get(entry.id).locationVerified };
         });
         if (restoredDraft.body !== draft || !restoredDraft.verified)
             throw Error('PDF reopening changed the exact source revision');
+
+        await page.locator('#reviewer').fill('Rae');
+        await page.getByRole('button', { name: 'Addressed', exact: true }).click();
+        await page.getByRole('button', { name: 'Reply', exact: true }).click();
+        await page.locator('#replyText').fill('Thanks for the edit.');
+        await page.getByRole('button', { name: 'Add reply', exact: true }).click();
+        await page.locator('.card').getByText('Thanks for the edit.').waitFor();
+        await page.getByRole('button', { name: 'Reopen', exact: true }).waitFor();
+        if (!await page.evaluate(() => state.payload.entries[0].events.at(-1).author.name === 'Rae'))
+            throw Error('Reviewer name was lost');
 
         if (errors.length || requests.length) throw Error(JSON.stringify({ errors, requests }));
         console.log('PASS: offline file:// download, Mermaid image, table/source native annotations, source fallback, revision round trip, no network requests or page errors');

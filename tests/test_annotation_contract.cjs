@@ -29,6 +29,8 @@ function editor(vscode) {
         },
         downloads
     });
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '../simple-editor/contract.js'), 'utf8'), context);
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '../simple-editor/resolver.js'), 'utf8'), context);
     vm.runInContext(script.replace(/\bbootstrap\(false\);\s*$/, ''), context);
     vm.runInContext(
         'render = resolveAll = paintHighlights = renderList = () => {};' +
@@ -41,21 +43,21 @@ function clone(value) {
     return JSON.parse(JSON.stringify(value));
 }
 
-for (const fixture of resolutionCases.filter(fixture => fixture.editor)) {
+for (const fixture of resolutionCases) {
     test(fixture.name, async () => {
         const { context } = editor();
         context.fixture = fixture;
         await vm.runInContext('setDocumentBody(fixture.body); state.bodyDigest;', context);
         const result = vm.runInContext(
-            'state.headings = renderMarkdown(state.body).headings; resolveEntry(fixture.entry);', context);
-        const { state, relocated, canApplyUnattended } = result;
+            'resolveEntry(fixture.entry);', context);
+        const { state, relocated, locationVerified } = result;
         const toCodePoints = offset => [...fixture.body.slice(0, offset)].length;
         const candidates = result.candidates.map(candidate => ({
             purpose: candidate.purpose ?? result.purpose,
             start: toCodePoints(candidate.start),
             end: toCodePoints(candidate.end)
         }));
-        assert.deepEqual(clone({ state, relocated, canApplyUnattended, candidates }), fixture.expected);
+        assert.deepEqual(clone({ state, relocated, locationVerified, candidates }), fixture.expected);
     });
 }
 
@@ -67,7 +69,7 @@ test('annotations created in the editor store revision and Unicode offsets', asy
         'addEntry({operation: "reword", start: 3, end: 6, value: "blue"}); state.payload.entries[0].selection;', context);
     assert.deepEqual(clone(selection), {
         text: 'red', prefix: '🙂 ', suffix: '',
-        revision: { sha256: createHash('sha256').update('🙂 red').digest('hex'), start: 2, end: 5 }
+        revision: { sha256: createHash('sha256').update('🙂 red').digest('hex'), start: 2, end: 5, lineEndings: 'lf' }
     });
 });
 
@@ -121,7 +123,7 @@ test('VS Code loads annotations without writing and sends the configured storage
         postMessage(message) { posted.push(clone(message)); }
     });
     vm.runInContext(
-        'initTheme = closeForm = () => {}; render = () => { state.headings = renderMarkdown(state.body).headings; };' +
+        'initTheme = closeForm = () => {}; render = () => {};' +
         'bootstrap(false);', context);
     const receive = data => messages.get('message')({ data });
     const text = '# Review\n\nKeep this.';
@@ -165,7 +167,7 @@ test('VS Code loads annotations without writing and sends the configured storage
     assert.equal(JSON.parse(raw).entries.length, 2);
 
     receive({ ...doc, text: embedded.markdown, storage: 'embedded', sidecarError: 'Unreadable sidecar' });
-    assert.equal(elements.get('status').textContent, 'Loaded embedded payload.');
+    assert.equal(elements.get('status').textContent, 'Loaded embedded payload. Unreadable sidecar');
     assert.equal(vm.runInContext('state.payload.entries.length', context), 2);
     assert.equal(posted.at(-1), embedded);
 });
@@ -185,7 +187,7 @@ for (const fixture of embeddedCases) {
             const { body, raw } = vm.runInContext('splitDocument(savedMarkdown)', context);
             assert.equal(body, fixture.body);
             const payload = JSON.parse(raw);
-            assert.equal(payload.schemaVersion, '2.0.0');
+            assert.equal(payload.schemaVersion, '2.1.0');
             assert.deepEqual(payload.entries, []);
         } else {
             assert.equal(downloads.length, 0);
@@ -201,3 +203,78 @@ for (const fixture of embeddedCases) {
         }
     });
 }
+
+test('CRLF documents store LF anchors in 2.1 and original anchors in 2.0', async () => {
+    const { context } = editor();
+    await vm.runInContext(
+        'setDocumentBody("one\\r\\ntwo\\r\\n"); state.payload = emptyPayload(); state.bodyDigest;', context);
+    const add = 'addEntry({operation: "reword", start: 5, end: 8, value: "2"}); state.payload.entries.at(-1);';
+    const digest = text => createHash('sha256').update(text).digest('hex');
+    const entry = clone(vm.runInContext(add, context));
+    assert.deepEqual(entry.selection, { text: 'two', prefix: 'one\n', suffix: '\n',
+        revision: { sha256: digest('one\ntwo\n'), start: 4, end: 7, lineEndings: 'lf' } });
+    assert.equal('text' in entry.section, false);
+    const resolved = clone(vm.runInContext('resolveEntry(state.payload.entries[0])', context));
+    assert.deepEqual([resolved.locationVerified, resolved.start, resolved.end], [true, 5, 8]);
+    vm.runInContext('state.payload = {...emptyPayload(), schemaVersion:"2.0.0"};', context);
+    assert.deepEqual(clone(vm.runInContext(add, context)).selection.revision,
+        { sha256: digest('one\r\ntwo\r\n'), start: 5, end: 8 });
+});
+
+test('declining upgrades a compatible 2.0 review and a clean copy omits it', async () => {
+    const { context, elements, downloads } = editor();
+    await vm.runInContext('setDocumentBody("red"); state.payload = {...emptyPayload(), schemaVersion:"2.0.0"}; state.bodyDigest;', context);
+    vm.runInContext(`addEntry({operation:"comment",start:0,end:3,comment:"Check"});
+        appendEvent(state.payload.entries[0],"addressed",undefined,"completed");`, context);
+    assert.equal(vm.runInContext('state.payload.schemaVersion', context), '2.0.0');
+    assert.equal(vm.runInContext('"outcome" in state.payload.entries[0].events[1]', context), false);
+    vm.runInContext('appendEvent(state.payload.entries[0],"submitted");', context);
+    elements.get('btnSaveClean').onclick();
+    assert.deepEqual(clone(downloads[0].slice(0, 2)), ['sample.clean.md', 'red']);
+    assert.match(elements.get('status').textContent, /1 open/);
+    vm.runInContext('appendEvent(state.payload.entries[0],"addressed",undefined,"declined");', context);
+    assert.equal(vm.runInContext('state.payload.schemaVersion', context), '2.1.0');
+    assert.equal(vm.runInContext('state.payload.entries[0].events.at(-1).outcome', context), 'declined');
+});
+
+test('replies preserve addressed status, require explicit reopen and keep reviewer identity', async () => {
+    const { context, elements } = editor();
+    elements.set('reviewer', { value: 'Rae' });
+    await vm.runInContext('setDocumentBody("red"); state.payload = emptyPayload(); state.bodyDigest;', context);
+    vm.runInContext(`
+        addEntry({operation:"comment",start:0,end:3,comment:"Check"});
+        appendEvent(state.payload.entries[0],"addressed");
+        appendEvent(state.payload.entries[0],"replied","Thanks");
+    `, context);
+    assert.equal(vm.runInContext('isAddressed(state.payload.entries[0])',context),true);
+    const entry = clone(vm.runInContext('state.payload.entries[0]',context));
+    assert.equal(entry.author.name,'Rae');
+    assert.equal(entry.events.at(-1).author.name,'Rae');
+    vm.runInContext('appendEvent(state.payload.entries[0],"submitted")',context);
+    assert.equal(vm.runInContext('isAddressed(state.payload.entries[0])',context),false);
+});
+
+test('sidecar import retains current review until a choice, supports cancellation and explicit merge', async () => {
+    const { context, elements } = editor();
+    const dialog = { showModal() { this.shown = true; } };
+    elements.set('sidecarDialog',dialog);
+    await vm.runInContext('closeForm = () => {}; setDocumentBody("red"); state.payload = emptyPayload(); state.bodyDigest;',context);
+    vm.runInContext(`
+        addEntry({operation:"comment",start:0,end:3,comment:"First"});
+        const incoming = JSON.stringify(state.payload);
+        state.payload = emptyPayload();
+        addEntry({operation:"comment",start:0,end:3,comment:"Second"});
+        loadSidecar(incoming);
+    `,context);
+    assert.ok(dialog.shown);
+    dialog.onclose();
+    assert.equal(vm.runInContext('state.payload.entries[0].comment',context),'Second');
+    vm.runInContext('loadSidecar(incoming)',context);
+    dialog.returnValue = 'merge';
+    dialog.onclose();
+    assert.deepEqual(clone(vm.runInContext('state.payload.entries.map(e=>e.comment)',context)),['Second','First']);
+    vm.runInContext('loadSidecar(incoming)',context);
+    dialog.returnValue = 'replace';
+    dialog.onclose();
+    assert.equal(vm.runInContext('state.payload.entries.length',context),1);
+});

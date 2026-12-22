@@ -1,6 +1,6 @@
 {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "$id": "urn:markdown-annotation:document-comments:2.0.0",
+    "$id": "urn:markdown-annotation:document-comments:2.1.0",
     "title": "Markdown document comments",
     "description": "Append-only review requests and agent responses for one Markdown document.",
     "$comment": "The Markdown Annotation Extension storage, discovery, and embedded-block rules are defined in SPECIFICATION.md.",
@@ -16,8 +16,10 @@
             "type": "string"
         },
         "schemaVersion": {
-            "type": "string",
-            "const": "2.0.0"
+            "enum": [
+                "2.0.0",
+                "2.1.0"
+            ]
         },
         "createdAt": {
             "type": "string",
@@ -69,7 +71,11 @@
         },
         "revision": {
             "type": "object",
-            "required": ["sha256", "start", "end"],
+            "required": [
+                "sha256",
+                "start",
+                "end"
+            ],
             "properties": {
                 "sha256": {
                     "type": "string",
@@ -100,7 +106,9 @@
                     "type": "string"
                 },
                 "text": {
-                    "type": "string"
+                    "type": "string",
+                    "deprecated": true,
+                    "description": "Legacy snapshot. Accepted by readers and omitted by writers."
                 }
             },
             "additionalProperties": true
@@ -123,7 +131,8 @@
                         "submitted",
                         "addressed",
                         "unmatched",
-                        "deleted"
+                        "deleted",
+                        "replied"
                     ]
                 },
                 "timestamp": {
@@ -367,7 +376,148 @@
                 }
             },
             "additionalProperties": true
+        },
+        "author": {
+            "type": "object",
+            "required": [
+                "name"
+            ],
+            "properties": {
+                "name": {
+                    "type": "string",
+                    "minLength": 1
+                }
+            }
         }
     },
-    "additionalProperties": true
+    "additionalProperties": true,
+    "if": {
+        "properties": {
+            "schemaVersion": {
+                "const": "2.1.0"
+            }
+        }
+    },
+    "then": {
+        "properties": {
+            "$schema": {
+                "if": {
+                    "type": "string",
+                    "pattern": "^urn:markdown-annotation:document-comments:"
+                },
+                "then": {
+                    "const": "urn:markdown-annotation:document-comments:2.1.0"
+                }
+            },
+            "entries": {
+                "items": {
+                    "properties": {
+                        "author": {
+                            "$ref": "#/$defs/author"
+                        },
+                        "value": {
+                            "minLength": 1
+                        },
+                        "events": {
+                            "items": {
+                                "properties": {
+                                    "author": {
+                                        "$ref": "#/$defs/author"
+                                    }
+                                },
+                                "allOf": [
+                                    {
+                                        "if": {
+                                            "properties": {
+                                                "type": {
+                                                    "const": "replied"
+                                                }
+                                            }
+                                        },
+                                        "then": {
+                                            "properties": {
+                                                "response": {
+                                                    "minLength": 1
+                                                }
+                                            },
+                                            "required": [
+                                                "response"
+                                            ]
+                                        }
+                                    },
+                                    {
+                                        "if": {
+                                            "properties": {
+                                                "type": {
+                                                    "const": "addressed"
+                                                }
+                                            }
+                                        },
+                                        "then": {
+                                            "properties": {
+                                                "outcome": {
+                                                    "enum": [
+                                                        "completed",
+                                                        "declined"
+                                                    ]
+                                                }
+                                            }
+                                        },
+                                        "else": {
+                                            "not": {
+                                                "required": [
+                                                    "outcome"
+                                                ]
+                                            }
+                                        }
+                                    }
+                                ]
+                            }
+                        },
+                        "supersedes": {
+                            "type": "string",
+                            "format": "uuid",
+                            "description": "ID of an earlier entry that this request replaces. Informational."
+                        },
+                        "selection": {
+                            "required": [
+                                "prefix",
+                                "suffix"
+                            ],
+                            "properties": {
+                                "revision": {
+                                    "properties": {
+                                        "lineEndings": {
+                                            "const": "lf"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    },
+    "else": {
+        "properties": {
+            "entries": {
+                "items": {
+                    "properties": {
+                        "events": {
+                            "items": {
+                                "not": {
+                                    "properties": {
+                                        "type": {
+                                            "const": "replied"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

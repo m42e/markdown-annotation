@@ -23,7 +23,7 @@
     "expected": {
       "state": "exact",
       "relocated": false,
-      "canApplyUnattended": true,
+      "locationVerified": true,
       "candidates": [
         {
           "purpose": "source",
@@ -57,7 +57,7 @@
     "expected": {
       "state": "exact",
       "relocated": false,
-      "canApplyUnattended": false,
+      "locationVerified": false,
       "candidates": [
         {
           "purpose": "source",
@@ -86,7 +86,7 @@
     "expected": {
       "state": "ambiguous",
       "relocated": false,
-      "canApplyUnattended": false,
+      "locationVerified": false,
       "candidates": [
         {
           "purpose": "source",
@@ -125,7 +125,7 @@
     "expected": {
       "state": "exact",
       "relocated": false,
-      "canApplyUnattended": false,
+      "locationVerified": false,
       "candidates": [
         {
           "purpose": "source",
@@ -159,7 +159,7 @@
     "expected": {
       "state": "exact",
       "relocated": false,
-      "canApplyUnattended": true,
+      "locationVerified": true,
       "candidates": [
         {
           "purpose": "source",
@@ -170,7 +170,7 @@
     }
   },
   {
-    "name": "verified comments are read-only",
+    "name": "verified comments report their location",
     "body": "🙂 red",
     "entry": {
       "operation": "comment",
@@ -193,7 +193,7 @@
     "expected": {
       "state": "exact",
       "relocated": false,
-      "canApplyUnattended": false,
+      "locationVerified": true,
       "candidates": [
         {
           "purpose": "source",
@@ -221,7 +221,7 @@
     "expected": {
       "state": "applied",
       "relocated": false,
-      "canApplyUnattended": false,
+      "locationVerified": false,
       "candidates": [
         {
           "purpose": "completion",
@@ -250,7 +250,7 @@
     "expected": {
       "state": "ambiguous",
       "relocated": false,
-      "canApplyUnattended": false,
+      "locationVerified": false,
       "candidates": [
         {
           "purpose": "completion",
@@ -284,7 +284,7 @@
     "expected": {
       "state": "exact",
       "relocated": true,
-      "canApplyUnattended": false,
+      "locationVerified": false,
       "candidates": [
         {
           "purpose": "source",
@@ -313,7 +313,7 @@
     "expected": {
       "state": "fuzzy",
       "relocated": false,
-      "canApplyUnattended": false,
+      "locationVerified": false,
       "candidates": [
         {
           "purpose": "source",
@@ -342,12 +342,221 @@
     "expected": {
       "state": "fuzzy",
       "relocated": false,
-      "canApplyUnattended": false,
+      "locationVerified": false,
       "candidates": [
         {
           "purpose": "completion",
           "start": 0,
           "end": 5
+        }
+      ]
+    }
+  },
+  {
+    "name": "one literal occurrence with changed context is fuzzy",
+    "body": "The small red car.",
+    "entry": {
+      "operation": "reword",
+      "section": {
+        "heading": ""
+      },
+      "value": "blue",
+      "selection": {
+        "text": "red",
+        "prefix": "The big ",
+        "suffix": " car."
+      }
+    },
+    "editor": true,
+    "expected": {
+      "state": "fuzzy",
+      "relocated": false,
+      "locationVerified": false,
+      "candidates": [
+        {
+          "purpose": "source",
+          "start": 10,
+          "end": 13
+        }
+      ]
+    }
+  },
+  {
+    "name": "repeated text with changed context stays ambiguous",
+    "body": "A small red car. One red van.",
+    "entry": {
+      "operation": "reword",
+      "section": {
+        "heading": ""
+      },
+      "value": "blue",
+      "selection": {
+        "text": "red",
+        "prefix": "A big ",
+        "suffix": " car."
+      }
+    },
+    "editor": true,
+    "expected": {
+      "state": "ambiguous",
+      "relocated": false,
+      "locationVerified": false,
+      "candidates": [
+        {
+          "purpose": "source",
+          "start": 8,
+          "end": 11
+        },
+        {
+          "purpose": "source",
+          "start": 21,
+          "end": 24
+        }
+      ]
+    }
+  },
+  {
+    "name": "an applied addition is recognized after its context changed",
+    "body": "The small red! car.",
+    "entry": {
+      "operation": "add",
+      "section": {
+        "heading": ""
+      },
+      "value": "!",
+      "selection": {
+        "text": "red",
+        "prefix": "The big ",
+        "suffix": " car."
+      }
+    },
+    "editor": true,
+    "expected": {
+      "state": "ambiguous",
+      "relocated": false,
+      "locationVerified": false,
+      "candidates": [
+        {
+          "purpose": "completion",
+          "start": 13,
+          "end": 14
+        }
+      ]
+    }
+  },
+  {
+    "name": "an applied addition before its anchor is recognized",
+    "body": "The very red truck.",
+    "entry": {
+      "operation": "add",
+      "section": {
+        "heading": ""
+      },
+      "value": "very ",
+      "selection": {
+        "text": "red",
+        "prefix": "The ",
+        "suffix": " car.",
+        "placement": "before"
+      }
+    },
+    "editor": true,
+    "expected": {
+      "state": "ambiguous",
+      "relocated": false,
+      "locationVerified": false,
+      "candidates": [
+        {
+          "purpose": "completion",
+          "start": 4,
+          "end": 9
+        }
+      ]
+    }
+  },
+  {
+    "name": "text present beside the original anchor is not completion",
+    "body": "The small red! car.",
+    "entry": {
+      "operation": "add",
+      "section": {
+        "heading": ""
+      },
+      "value": "!",
+      "selection": {
+        "text": "red",
+        "prefix": "The big ",
+        "suffix": "! car."
+      }
+    },
+    "editor": true,
+    "expected": {
+      "state": "fuzzy",
+      "relocated": false,
+      "locationVerified": false,
+      "candidates": [
+        {
+          "purpose": "source",
+          "start": 10,
+          "end": 13
+        }
+      ]
+    }
+  },
+  {
+    "name": "a similar match inside the replacement is completion evidence",
+    "body": "A small colour chart.",
+    "entry": {
+      "operation": "reword",
+      "section": {
+        "heading": ""
+      },
+      "value": "colour",
+      "selection": {
+        "text": "color",
+        "prefix": "A big ",
+        "suffix": " chart."
+      }
+    },
+    "editor": true,
+    "expected": {
+      "state": "ambiguous",
+      "relocated": false,
+      "locationVerified": false,
+      "candidates": [
+        {
+          "purpose": "completion",
+          "start": 8,
+          "end": 14
+        }
+      ]
+    }
+  },
+  {
+    "name": "a replacement that contains its source is not offered twice",
+    "body": "A small dark red car.",
+    "entry": {
+      "operation": "reword",
+      "section": {
+        "heading": ""
+      },
+      "value": "dark red",
+      "selection": {
+        "text": "red",
+        "prefix": "A big ",
+        "suffix": " car."
+      }
+    },
+    "editor": true,
+    "expected": {
+      "state": "ambiguous",
+      "relocated": false,
+      "locationVerified": false,
+      "candidates": [
+        {
+          "purpose": "completion",
+          "start": 8,
+          "end": 16
         }
       ]
     }
