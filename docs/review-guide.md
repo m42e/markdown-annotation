@@ -1,5 +1,17 @@
 # Review guide
 
+## Reviewer names, replies and combining reviews
+
+Enter an optional **Reviewer** name before adding feedback. **Reply** adds
+a message without reopening an addressed request. The first reply upgrades
+a compatible legacy review to 2.1. Deleted requests stay in history.
+
+When opening a different sidecar over an existing separate review, choose
+**Cancel**, **Merge reviews** or **Replace review**. Merge keeps both sets
+of entries and stops on conflicting histories. Export the current review
+before replacing it if you want to keep a copy. Embedded feedback takes
+precedence. To merge two exported reviews, see the [Node tools](reference.md).
+
 ## Use the browser editor
 
 Open the [online editor](https://m42e.de/markdown-annotation/) or open a local copy as described below.
@@ -61,8 +73,12 @@ precedence when both formats exist.
 
 Set **Markdown Annotator: Annotation Storage** in VS Code settings to
 **sidecar** (the default, such as `notes.md.annotations`) or **embedded**
-(a single Markdown file). Reopen the review view after changing the setting.
-The next annotation change saves in the configured format.
+(a single Markdown file). This preference applies to new reviews. To change an existing local review,
+save your edits, then right-click the file in Explorer and choose **Migrate
+Markdown Annotation Storage**. Confirm the destination and reopen the review.
+If interrupted, retry with both identical copies present. Differing copies
+require manual reconciliation. Local sidecar writes use an exclusive lock.
+Remote sidecar writes are unavailable when atomic replacement cannot be guaranteed.
 
 Choose **Copy agent prompt** to copy the file path or URI, the open
 annotations, and instructions for applying edits, handling comments, and

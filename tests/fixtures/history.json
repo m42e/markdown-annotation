@@ -1,0 +1,10 @@
+[
+  {"types":["created","submitted","unmatched","addressed","replied","submitted"],"valid":true},
+  {"types":["created","replied","addressed","replied","deleted"],"valid":true},
+  {"types":["created","addressed","unmatched"],"valid":false},
+  {"types":["created","submitted","submitted"],"valid":false},
+  {"types":["created","addressed","replied","addressed"],"valid":false},
+  {"types":["created","unmatched","replied","unmatched"],"valid":false},
+  {"types":["created","deleted","replied"],"valid":false},
+  {"types":["created","deleted","submitted"],"valid":false}
+]

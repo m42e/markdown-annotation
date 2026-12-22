@@ -57,6 +57,25 @@ class AnnotationSchemaTest(unittest.TestCase):
     def test_schema_is_valid_draft_2020_12(self):
         jsonschema.Draft202012Validator.check_schema(self.schema)
 
+    def test_discussion_version(self):
+        item = entry("add", value="")
+        doc = payload(item)
+        self.assertTrue(self.validator.is_valid(doc))
+        doc["schemaVersion"] = "2.1.0"
+        self.assertFalse(self.validator.is_valid(doc))
+        item["value"] = " "
+        item["author"] = {"name": "Reviewer"}
+        reply = dict(item["events"][0], type="replied", response="Thanks",
+                     eventId="00000000-0000-0000-0000-000000000003")
+        item["events"].append(reply)
+        self.assertTrue(self.validator.is_valid(doc))
+        self.assertFalse(self.validator.is_valid(payload(item)))
+        reply["response"] = ""
+        self.assertFalse(self.validator.is_valid(doc))
+        reply["response"] = "ok"
+        item["author"]["name"] = ""
+        self.assertFalse(self.validator.is_valid(doc))
+
     def test_optional_editor_metadata(self):
         document = payload(entry("delete"))
         self.assertTrue(self.validator.is_valid(document))

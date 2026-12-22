@@ -1,6 +1,6 @@
 # Markdown and MDX Annotation Extension Specification
 
-Version 2.1.0
+Version 2.2.0
 
 ## 1. Scope
 
@@ -49,7 +49,7 @@ specification are to be interpreted as normative requirements.
 1. An annotation payload MUST be encoded as UTF-8 JSON.
 2. The top-level JSON value MUST be an object.
 3. The object MUST validate against [schema.json](schema.json), including the
-   required `schemaVersion` value `2.0.0`.
+   required `schemaVersion` value `2.0.0` or `2.1.0`. See section 9.
 4. JSON whitespace before or after the object is permitted. No other text is
    permitted in a sidecar or in the body of an embedded block.
 5. A Consumer MUST reject a JSON object that contains duplicate member names
@@ -483,6 +483,10 @@ The operation contract is:
 | `add` | `value`; `selection.text` (empty only under the boundary rules above) | — | `text-edit` |
 | `reword` | `value`; non-empty `selection.text` | `selection.placement` | `text-edit` |
 
+In schema 2.1.0, `add` and `reword` require at least one Unicode code point
+in `value`. Whitespace is significant. Use `delete` for removal. Legacy 2.0.0
+empty values remain readable and require review before application.
+
 Every operation MUST include `selection`. `selection.placement` is permitted
 only for `add`, and `value` is permitted only for `add` and `reword`. The
 `comment` property is REQUIRED for `comment` and MAY provide explanatory
@@ -548,7 +552,9 @@ threshold if no stronger candidate exists in the region.
 ### 6.2.1 Heading extraction and regions
 
 For section resolution, a Consumer MUST extract headings from the searchable
-Markdown or MDX source using this line-based grammar. This is source scanning,
+Markdown or MDX source using this line-based grammar. Ignore a leading byte
+order mark for heading detection while counting it in offsets and hashes.
+This is source scanning,
 not a complete Markdown or MDX parser: raw source lines are considered
 regardless of whether they appear inside HTML or JSX constructs. Only fenced
 code blocks and the embedded annotation block are excluded. A fenced code
@@ -824,7 +830,7 @@ space run or composed character that normalizes to the recorded text but differs
 in source, report it for review rather than calling it `applied`.
 
 For deletion, if the literal recorded contexts are `A ` and ` car`, then the
-completed source `A car` identifies a zero-length target range between those
+completed source `A  car` (two spaces) identifies a zero-length target range between those
 slices. It is `applied` only at one unique splice point with both contexts
 literally matching.
 
@@ -864,9 +870,14 @@ result MUST follow these event rules:
 | `unmatched` | May follow an active entry after an unmatched resolution. It records that result but the entry remains active and eligible for later resolution. |
 | `addressed` | May follow an active entry after the request is confirmed satisfied. It makes the entry inactive. |
 | `submitted` | May follow `created` to record initial submission, or `addressed` to explicitly reopen the entry. It makes the entry active. It MUST NOT be used as a duplicate submission event while the entry is already active. |
+| `replied` | In 2.1.0 only, append a non-empty `response` to any non-deleted entry. The current status is unchanged. |
 | `deleted` | May follow any non-deleted state after an explicit deletion request. It is terminal; the entry is retained but no longer eligible for resolution or application. |
 
-Current status is derived from the last event: `created`, `unmatched`, and
+In schema 2.1.0 each entry and event MAY carry an `author` object with a
+required non-empty string `name`. It is a display name supplied by the
+reviewer. It provides no authentication or permission to apply a change.
+
+Current status is derived from the last event other than `replied`: `created`, `unmatched`, and
 `submitted` mean active; `addressed` means inactive; and `deleted` means
 terminal. A Consumer MUST skip addressed and deleted entries during ordinary
 resolution. Reopening an addressed entry is supported only by appending
@@ -874,7 +885,7 @@ resolution. Reopening an addressed entry is supported only by appending
 change status and MUST NOT be persisted as `unmatched` or `addressed`.
 
 Writers MUST suppress duplicate status events. They MUST NOT append another
-`unmatched` event when the last event is already `unmatched`, or another
+`unmatched` event when the last status is already `unmatched`, or another
 `addressed` event when the entry is already addressed. Once a later event has
 changed the status, a subsequent transition to the same status is allowed.
 `deleted` MUST be appended at most once, and no event may follow it.
@@ -1013,21 +1024,51 @@ entry remains active and a person confirms the completion. If a
 concurrent update changed the entry or either precondition, stop and report a
 write conflict instead of appending stale state.
 
-Applying a text edit changes the Document but MUST NOT rewrite annotation
-anchors. After each applied edit, a Consumer MUST resolve the remaining active
-entries again against the current Document using their immutable stored anchors.
-A change to the original source body invalidates revision verification for any
-remaining entry recorded on that body. Obtain human confirmation for those
-entries before applying them, even if they still resolve exactly.
+### 7.1 Single edits and snapshot batches
 
-When applying multiple edits resolved against one Document snapshot, a Consumer
-MUST detect overlapping target ranges before writing. Overlapping ranges,
-including insertions at the same source offset, MUST NOT be applied
-automatically. Disjoint edits MAY be applied in descending source-offset order
-so earlier offsets remain stable, but after each edit the Consumer MUST resolve
-the remaining active entries again against the changed Document and MUST NOT
-reuse stale source offsets. If a remaining edit no longer resolves uniquely
-and safely, stop the batch for review.
+Applying an edit MUST leave the original anchors intact. After committing any
+change to the body, resolve remaining active entries again. A new revision
+requires human confirmation for old anchors even if they still match exactly.
+
+A writer MAY prepare multiple edits as one atomic change. Resolve every member
+against one immutable body before changing anything. Each MUST be an active
+text edit eligible for unattended application under Stage 0, with a non-empty
+value for additions and replacements. Comments are never part of a batch.
+Compute half-open replacement and deletion ranges and zero-width insertion
+points from the verified ranges and placement. Reject the entire batch for
+overlapping ranges, coincident insertion points, or an insertion within or
+on either boundary of another edit. Adjacent nonempty ranges are allowed.
+
+Produce one new body by assembling unchanged source slices and replacement
+strings in source order, or equivalently by applying edits in descending order.
+No intermediate revision may be published. If any verification, conflict or
+round-trip check fails, discard the proposed batch. Commit under the same
+snapshot and locking rules as a single edit. Section 7's two-file recovery
+rules still apply. An exported preview does not record an addressed event.
+
+### 7.2 Explicit review merge
+
+Discovery MUST NOT merge automatically. A user MAY explicitly combine two
+validated reviews of the same Document into a new payload. Check association
+before merging. Both inputs MUST use the same schema version and agree on
+unknown top-level properties. Preserve the left entry order and append unseen
+right IDs in right order. For shared IDs, require identical immutable fields
+and identical events up to the end of the shorter history. Keep the longer
+history. Divergent histories, changed requests, duplicate event IDs across
+entries or invalid results MUST stop the merge. Never order conflicting events
+by wall clock. Use section 5 JSON equality, the earlier creation time and the
+merge time as updatedAt. Refuse a backward timestamp. Preserve both inputs.
+
+### 7.3 Explicit storage migration
+
+Keep the selected representation during ordinary saves. For an explicitly
+requested move, validate and lock the source and destination, reject differing
+reviews and prepare a lossless copy. Publish the destination before removing
+the old representation. This ordering is specific to copying an unchanged
+review, where both representations remain equivalent. Recheck both snapshots
+before cleanup. If cleanup fails, report the retained copies and allow a retry
+only after verifying equality. Never expose a previous embedded block as the
+new authoritative review.
 
 ## 8. Validation and diagnostics
 
@@ -1073,11 +1114,15 @@ corresponding locations use `path/to/component.mdx.annotations` and
 
 ## 9. Compatibility and versioning
 
-The extension version is `2.1.0` and the wire `schemaVersion` remains
-`2.0.0`. The optional `selection.revision` field is compatible with existing v2
-payloads. Tools that implement the 2.0 extension can still read the payload,
-but their unattended behavior does not enforce the revision check in this
-specification. Version 2.0.0 made
+Extension 2.2.0 supports schema versions 2.0.0 and 2.1.0. The latter adds
+reviewer names, discussion replies and non-empty edit values. Retain `kind`
+in both versions for compatibility. Readers MUST accept both versions and
+interpret legacy history under its original rules. Writers SHOULD use 2.1.0
+for new reviews. An explicit reply may upgrade a 2.0.0 review only if every
+existing entry also validates under 2.1.0. Preserve original entries, events
+and extensions. Never silently reinterpret empty values or discard replies.
+Older readers may reject a 2.1.0 payload. The optional `selection.revision`
+field is available in both versions. Version 2.0.0 made
 breaking changes to the 1.0.0 payload contract, including required operation,
 kind, selection, event, and placement semantics. A Consumer MUST reject a
 `schemaVersion` of `1.0.0` by default, as well as any other unsupported value.
@@ -1092,13 +1137,26 @@ cannot be migrated without guessing MUST be reported by entry ID with the
 reason and surfaced for human review; it MUST NOT be silently dropped or
 included as a v2 entry.
 
+Use reverse-domain names for new extension properties, for example
+`org.example.reviewPriority`, to avoid collisions with future standard fields.
 Unknown payload properties MAY be preserved and MAY be interpreted by a
 future extension version. Consumers SHOULD preserve unknown properties when
 rewriting an annotation payload.
 
 ## 10. Conformance checklist
 
-A Consumer conforms to Markdown Annotation Extension 2.1.0 if it:
+A tool SHOULD state which profile it implements and any deviations.
+
+- **Reader** validates selected data, reports discovery diagnostics and derives
+  lifecycle status. It need not resolve anchors or write files.
+- **Interactive editor** meets reader requirements, preserves immutable
+  history and extensions, and follows section 7 for files it replaces. It may
+  use approximate matching for display if it labels uncertainty and requires
+  human confirmation. Exports must preserve the source on round trip.
+- **Automated writer** also implements all resolution and commit requirements
+  below. It must refuse unattended edits when verification fails.
+
+The complete automated writer checklist for extension 2.2.0 follows.
 
 - derives the sidecar by appending `.annotations` to the Document path;
 - separates structural embedded-block recognition from representation
@@ -1121,7 +1179,7 @@ A Consumer conforms to Markdown Annotation Extension 2.1.0 if it:
   present, and applies the placement and boundary rules in section 6.1;
 - validates the selected JSON against [schema.json](schema.json);
 - compares valid embedded and sidecar payloads using section 5's JSON equality,
-  reports unequal copies as a warning, and never merges them;
+  reports unequal copies as a warning, and never merges them implicitly;
 - checks fresh write preconditions, uses atomic file replacement, and reports
   partial commits and conflicts according to section 7;
 - does not reuse stale edit offsets or automatically apply overlapping edits.

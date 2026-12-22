@@ -40,5 +40,7 @@ plugin root even when the working directory is a different project.
 - Before any requested write, follow the specification's revision check,
   resolution, and event history rules. Preserve unknown properties. If a
   conforming rewrite cannot be verified, report the proposed edits and the
-  unresolved locations. The bundled editor is designed for interactive review
-  and implements a subset of the full resolver.
+  unresolved locations. Use `node review.cjs validate` and `node review.cjs resolve` from
+  the plugin root when Node is available. See `docs/reference.md` for arguments.
+  The batch command produces a preview and never updates status. A reply
+  leaves the preceding lifecycle state unchanged.

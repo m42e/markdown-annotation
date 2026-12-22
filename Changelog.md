@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- Support schema 2.1.0 alongside 2.0.0, with optional reviewer names,
+  replies and nonempty edit values. See specification 2.2.0.
+- Share validation and resolution between the browser, VS Code and Node.
+  Add CLI commands to validate, resolve, merge and preview disjoint edits.
+- Offer cancellation, explicit merging and replacement when importing a sidecar.
+- Keep existing VS Code storage until explicitly migrated. Protect local
+  VS Code and Neovim sidecar commits with locks and snapshot checks.
+- Require revision verification and overlap checks in copied agent prompts.
+
 ## VS Code 1.2.0
 
 - Follow the active VS Code theme, including custom colors and high-contrast themes.

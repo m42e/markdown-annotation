@@ -134,7 +134,7 @@ without revision data remain readable and require the same confirmation.
 ## Nothing is ever thrown away
 
 Each entry keeps an append-only timeline of events — created, submitted,
-addressed, unmatched, deleted. Addressed entries pause until explicitly
+addressed, unmatched, replied, deleted. Addressed entries pause until explicitly
 reopened with `submitted`; deleted entries remain in history and are terminal.
 Resolving an entry is read-only; a writer records a result by appending an event.
 Tick **show deleted** in the editor to see deleted annotations again.
@@ -151,18 +151,20 @@ infer whether the request was satisfied or the text disappeared for another
 reason. Recovering that missing outcome requires human review. See the
 [process limitation](../SPECIFICATION.md#661-process-limitation-unrecorded-completion-informative).
 
-## Browser editor compatibility
+## Compatibility and extensions
 
-The browser editor reads and writes version 2.0.0 payloads. It rejects version
-1 payloads rather than migrating them. Its browser-only resolver is intended for
-review, not unattended application of text edits.
+Specification 2.2.0 supports payloads 2.0.0 and 2.1.0. New browser and Neovim
+reviews use 2.1.0. The browser keeps an existing 2.0.0 review in that format
+until you add a reply. Replying upgrades the review only when its existing
+contents are compatible. Older clients may reject 2.1.0. In 2.1.0 an edit
+value must contain at least one character. Spaces count. Use delete to
+remove a selection.
 
-## Status
+Entries and events may include `"author": {"name": "Rae"}`. A `replied` event
+requires a nonempty `response` and leaves the previous status unchanged.
+For private extensions, use names such as `org.example.reviewPriority`.
+Editor and author metadata are informational.
 
-Specification version 2.1.0, schema version 2.0.0. The editor in
-[simple-editor/](../simple-editor/index.html) creates and loads v2 payloads and
-keeps everything on your machine. It is a review playground, not a fully
-conforming v2 consumer: it does not implement the complete normalization and
-heading-resolution algorithm, duplicate JSON-key detection, or automatic
-sidecar discovery. Use a consumer that implements the 2.1 revision check for
-unattended edits.
+The browser is an interactive editor with manual sidecar discovery.
+The browser and Node tools share validation and resolution code. Use the [Node tools](reference.md) for
+validation, resolution, merging and verified batch previews.

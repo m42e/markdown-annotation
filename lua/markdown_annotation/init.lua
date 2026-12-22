@@ -87,14 +87,14 @@ end
 
 local function save(doc, first, last, choice, input)
   check_snapshot(doc)
-  local body, payload, embedded = storage.load(doc.source, doc.path)
+  local body, payload, embedded, original = storage.load(doc.source, doc.path)
   if first >= last or last > #body then
     error('Select nonempty text in the Markdown body.', 0)
   end
   local now = os.date('!%Y-%m-%dT%H:%M:%SZ')
   payload = payload or {
-    ['$schema'] = 'urn:markdown-annotation:document-comments:2.0.0',
-    schemaVersion = '2.0.0',
+    ['$schema'] = 'urn:markdown-annotation:document-comments:2.1.0',
+    schemaVersion = '2.1.0',
     createdAt = now,
     entries = {},
   }
@@ -130,7 +130,7 @@ local function save(doc, first, last, choice, input)
     api.nvim_buf_set_lines(doc.buffer, embedded.open, embedded.close - 1, true, { json })
     vim.notify('Added an embedded annotation. Write the Markdown buffer to save it.')
   else
-    storage.write_sidecar(doc.path, json)
+    storage.write_sidecar(doc.path, json, original)
     vim.notify('Saved annotation to ' .. vim.fn.fnamemodify(doc.path, ':t') .. '.')
   end
 end
@@ -244,7 +244,10 @@ function M.list()
     vim.ui.select(payload.entries, {
       prompt = 'Markdown annotations',
       format_item = function(entry)
-        local status = entry.events[#entry.events].type
+        local status
+        for _, event in ipairs(entry.events) do
+          if event.type ~= 'replied' then status = event.type end
+        end
         local label = entry.selection.text:gsub('%s+', ' ')
         return ('[%s] %s: %s'):format(tostring(status), entry.operation, vim.fn.strcharpart(label, 0, 80))
       end,
@@ -261,9 +264,10 @@ function M.list()
             details[#details + 1] = field .. ': ' .. entry[field]
           end
         end
-        local latest = entry.events[#entry.events]
-        if type(latest.response) == 'string' then
-          details[#details + 1] = 'Response: ' .. latest.response
+        for _, event in ipairs(entry.events) do
+          if type(event.response) == 'string' then
+            details[#details + 1] = 'Response: ' .. event.response
+          end
         end
         if position and api.nvim_win_is_valid(doc.window) and api.nvim_win_get_buf(doc.window) == doc.buffer then
           for row = #doc.offsets, 1, -1 do

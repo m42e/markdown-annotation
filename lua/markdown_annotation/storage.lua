@@ -78,7 +78,7 @@ end
 
 local function decode(raw, label)
   local ok, payload = pcall(vim.json.decode, raw)
-  if not ok or type(payload) ~= 'table' or payload.schemaVersion ~= '2.0.0'
+  if not ok or type(payload) ~= 'table' or (payload.schemaVersion ~= '2.0.0' and payload.schemaVersion ~= '2.1.0')
     or type(payload.createdAt) ~= 'string' or type(payload.updatedAt) ~= 'string'
     or not vim.islist(payload.entries) then
     error('Invalid or unsupported annotation payload in ' .. label, 0)
@@ -88,6 +88,32 @@ local function decode(raw, label)
       or type(entry.selection) ~= 'table' or type(entry.selection.text) ~= 'string'
       or not vim.islist(entry.events) or type(entry.events[#entry.events]) ~= 'table' then
       error('Invalid annotation entry in ' .. label, 0)
+    end
+    if payload.schemaVersion == '2.1.0' and (entry.operation == 'add' or entry.operation == 'reword')
+      and (type(entry.value) ~= 'string' or entry.value == '') then
+      error('Invalid annotation value in ' .. label, 0)
+    end
+    local modern = payload.schemaVersion == '2.1.0'
+    local function check_author(item)
+      local author = item.author
+      if modern and author ~= nil and (type(author) ~= 'table' or type(author.name) ~= 'string' or author.name == '') then
+        error('Invalid annotation author in ' .. label, 0)
+      end
+    end
+    check_author(entry)
+    local state
+    for i, event in ipairs(entry.events) do
+      if type(event) ~= 'table' then error('Invalid annotation event in ' .. label, 0) end
+      check_author(event)
+      local kind = event.type
+      local active = state == 'created' or state == 'submitted' or state == 'unmatched'
+      local allowed = (i == 1 and kind == 'created') or (i > 1 and state ~= 'deleted' and (
+        kind == 'deleted' or (kind == 'submitted' and (state == 'created' or state == 'addressed'))
+        or (kind == 'addressed' and active) or (kind == 'unmatched' and active and state ~= 'unmatched')
+        or (modern and kind == 'replied' and type(event.response) == 'string' and event.response ~= '')
+      ))
+      if not allowed then error('Invalid annotation history in ' .. label, 0) end
+      if kind ~= 'replied' then state = kind end
     end
   end
   return payload
@@ -111,10 +137,10 @@ function M.load(source, path)
     elseif errno ~= 2 and err then
       vim.notify('Using embedded annotations. Could not read the sidecar: ' .. err, vim.log.levels.WARN)
     end
-    return body, payload, embedded
+    return body, payload, embedded, sidecar
   end
   if sidecar then
-    return body, decode(sidecar, path)
+    return body, decode(sidecar, path), nil, sidecar
   end
   if errno ~= 2 and err then
     error(err, 0)
@@ -122,33 +148,47 @@ function M.load(source, path)
   return body
 end
 
-function M.write_sidecar(path, json)
-  local stat = uv.fs_lstat(path)
-  if stat and stat.type ~= 'file' then
-    error('Expected a regular annotation file at ' .. path, 0)
+local function check_sidecar(path, expected)
+  local stat, err, code = uv.fs_lstat(path)
+  if not stat and code ~= 'ENOENT' then error(err, 0) end
+  local bytes
+  if stat then
+    if stat.type ~= 'file' then error('Expected a regular annotation file at ' .. path, 0) end
+    local file = assert(io.open(path, 'rb'))
+    local read_err
+    bytes, read_err = file:read('*a')
+    file:close()
+    if not bytes then error(read_err, 0) end
   end
-  local fd, temporary = uv.fs_mkstemp(path .. '.XXXXXX')
-  if not fd then
-    error(temporary, 0)
-  end
-  local data = json .. '\n'
-  local written, err = uv.fs_write(fd, data, 0)
-  if written == #data and stat then
-    local ok
-    ok, err = uv.fs_fchmod(fd, stat.mode % 512)
-    if not ok then
-      written = nil
-    end
-  end
-  local closed, close_error = uv.fs_close(fd)
-  local saved
-  if written == #data and closed then
-    saved, err = uv.fs_rename(temporary, path)
-  end
-  if not saved then
-    uv.fs_unlink(temporary)
-    error(err or close_error or 'Could not write the complete annotation payload', 0)
-  end
+  if bytes ~= expected then error('Annotation sidecar changed since it was loaded', 0) end
+  return stat
+end
+
+function M.write_sidecar(path, json, expected)
+  local lock = path .. '.lock'
+  local lockfd, lockerr = uv.fs_open(lock, 'wx', 384)
+  if not lockfd then error('Could not acquire annotation lock: ' .. tostring(lockerr), 0) end
+  local fd, temporary
+  local ok, err = pcall(function()
+    local stat = check_sidecar(path, expected)
+    local handle, name = uv.fs_mkstemp(path .. '.XXXXXX')
+    if not handle then error(name, 0) end
+    fd, temporary = handle, name
+    local data = json .. '\n'
+    assert(uv.fs_write(fd, data, 0) == #data, 'Incomplete annotation write')
+    if stat then assert(uv.fs_fchmod(fd, stat.mode % 512)) end
+    assert(uv.fs_fsync(fd))
+    assert(uv.fs_close(fd))
+    fd = nil
+    check_sidecar(path, expected)
+    assert(uv.fs_rename(temporary, path))
+    temporary = nil
+  end)
+  if fd then uv.fs_close(fd) end
+  if temporary then uv.fs_unlink(temporary) end
+  uv.fs_close(lockfd)
+  uv.fs_unlink(lock)
+  if not ok then error(err, 0) end
 end
 
 return M

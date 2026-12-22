@@ -29,6 +29,8 @@ function editor(vscode) {
         },
         downloads
     });
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '../simple-editor/contract.js'), 'utf8'), context);
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '../simple-editor/resolver.js'), 'utf8'), context);
     vm.runInContext(script.replace(/\bbootstrap\(false\);\s*$/, ''), context);
     vm.runInContext(
         'render = resolveAll = paintHighlights = renderList = () => {};' +
@@ -41,7 +43,7 @@ function clone(value) {
     return JSON.parse(JSON.stringify(value));
 }
 
-for (const fixture of resolutionCases.filter(fixture => fixture.editor)) {
+for (const fixture of resolutionCases) {
     test(fixture.name, async () => {
         const { context } = editor();
         context.fixture = fixture;
@@ -165,7 +167,7 @@ test('VS Code loads annotations without writing and sends the configured storage
     assert.equal(JSON.parse(raw).entries.length, 2);
 
     receive({ ...doc, text: embedded.markdown, storage: 'embedded', sidecarError: 'Unreadable sidecar' });
-    assert.equal(elements.get('status').textContent, 'Loaded embedded payload.');
+    assert.equal(elements.get('status').textContent, 'Loaded embedded payload. Unreadable sidecar');
     assert.equal(vm.runInContext('state.payload.entries.length', context), 2);
     assert.equal(posted.at(-1), embedded);
 });
@@ -185,7 +187,7 @@ for (const fixture of embeddedCases) {
             const { body, raw } = vm.runInContext('splitDocument(savedMarkdown)', context);
             assert.equal(body, fixture.body);
             const payload = JSON.parse(raw);
-            assert.equal(payload.schemaVersion, '2.0.0');
+            assert.equal(payload.schemaVersion, '2.1.0');
             assert.deepEqual(payload.entries, []);
         } else {
             assert.equal(downloads.length, 0);
@@ -201,3 +203,45 @@ for (const fixture of embeddedCases) {
         }
     });
 }
+
+test('replies preserve addressed status, require explicit reopen and keep reviewer identity', async () => {
+    const { context, elements } = editor();
+    elements.set('reviewer', { value: 'Rae' });
+    await vm.runInContext('setDocumentBody("red"); state.payload = emptyPayload(); state.bodyDigest;', context);
+    vm.runInContext(`
+        addEntry({operation:"comment",start:0,end:3,comment:"Check"});
+        appendEvent(state.payload.entries[0],"addressed");
+        appendEvent(state.payload.entries[0],"replied","Thanks");
+    `, context);
+    assert.equal(vm.runInContext('isAddressed(state.payload.entries[0])',context),true);
+    const entry = clone(vm.runInContext('state.payload.entries[0]',context));
+    assert.equal(entry.author.name,'Rae');
+    assert.equal(entry.events.at(-1).author.name,'Rae');
+    vm.runInContext('appendEvent(state.payload.entries[0],"submitted")',context);
+    assert.equal(vm.runInContext('isAddressed(state.payload.entries[0])',context),false);
+});
+
+test('sidecar import retains current review until a choice, supports cancellation and explicit merge', async () => {
+    const { context, elements } = editor();
+    const dialog = { showModal() { this.shown = true; } };
+    elements.set('sidecarDialog',dialog);
+    await vm.runInContext('closeForm = () => {}; setDocumentBody("red"); state.payload = emptyPayload(); state.bodyDigest;',context);
+    vm.runInContext(`
+        addEntry({operation:"comment",start:0,end:3,comment:"First"});
+        const incoming = JSON.stringify(state.payload);
+        state.payload = emptyPayload();
+        addEntry({operation:"comment",start:0,end:3,comment:"Second"});
+        loadSidecar(incoming);
+    `,context);
+    assert.ok(dialog.shown);
+    dialog.onclose();
+    assert.equal(vm.runInContext('state.payload.entries[0].comment',context),'Second');
+    vm.runInContext('loadSidecar(incoming)',context);
+    dialog.returnValue = 'merge';
+    dialog.onclose();
+    assert.deepEqual(clone(vm.runInContext('state.payload.entries.map(e=>e.comment)',context)),['Second','First']);
+    vm.runInContext('loadSidecar(incoming)',context);
+    dialog.returnValue = 'replace';
+    dialog.onclose();
+    assert.equal(vm.runInContext('state.payload.entries.length',context),1);
+});

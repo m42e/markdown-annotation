@@ -93,6 +93,38 @@ local function test()
   assert(storage.split(example .. 'continued') == example .. 'continued')
   local empty, final = storage.split(example .. '　\n')
   assert(empty == '' and final.raw == '{}\n')
+
+  local valid21 = vim.deepcopy(payload)
+  valid21.schemaVersion = '2.1.0'
+  local reply = { type = 'replied', response = 'thanks', author = { name = 'B' },
+    timestamp = payload.updatedAt, eventId = 'c0d0e000-1111-4444-8111-111111111111' }
+  table.insert(valid21.entries[1].events, reply)
+  local sidecar21 = path .. '.validation'
+  write(sidecar21, vim.json.encode(valid21))
+  local _, loaded, _, original = storage.load('', sidecar21)
+  assert(loaded.entries[1].events[2].response == 'thanks')
+  valid21.entries[2].value = ''
+  write(sidecar21, vim.json.encode(valid21))
+  assert(not pcall(storage.load, '', sidecar21))
+  assert(not pcall(storage.write_sidecar, sidecar21, '{}', original))
+  assert(read(sidecar21) == vim.json.encode(valid21))
+  assert(not vim.uv.fs_lstat(sidecar21 .. '.lock'))
+  for _, case in ipairs(vim.json.decode(read('tests/fixtures/history.json'))) do
+    local candidate = vim.deepcopy(payload)
+    candidate.schemaVersion = '2.1.0'
+    candidate.entries[1].events = {}
+    for i, kind in ipairs(case.types) do
+      table.insert(candidate.entries[1].events, {
+        eventId = ('c0d0e000-1111-4444-8111-%012d'):format(i),
+        type = kind, response = 'Message', timestamp = candidate.entries[1].createdAt,
+      })
+    end
+    write(sidecar21, vim.json.encode(candidate))
+    assert(pcall(storage.load, '', sidecar21) == case.valid, vim.inspect(case))
+  end
+  local lockfd = assert(vim.uv.fs_open(path .. '.lock', 'wx', 384))
+  assert(not pcall(storage.write_sidecar, path, '{}'))
+  vim.uv.fs_close(lockfd); vim.uv.fs_unlink(path .. '.lock')
 end
 
 local ok, failure = xpcall(test, debug.traceback)

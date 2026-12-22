@@ -39,6 +39,7 @@ into an AI chat for review.
 - [Annotation format](docs/annotation-format.md) for file examples and how
   annotations are matched after edits
 - [Specification](SPECIFICATION.md) and [JSON Schema](schema.json) for integrations
+- [Validate, resolve, merge and preview batches with Node](docs/reference.md)
 - [Development and releases](docs/development.md) for testing and publishing
 
 [MIT License](LICENSE)
