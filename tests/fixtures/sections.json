@@ -1,0 +1,102 @@
+[
+  {
+    "body": "Intro\n# One\ntext",
+    "select": "Intro",
+    "heading": ""
+  },
+  {
+    "body": "# One\ntext",
+    "select": "text",
+    "heading": "One"
+  },
+  {
+    "body": "Title\n=====\nbody\n\nSub\n---\nmore",
+    "select": "more",
+    "heading": "Sub"
+  },
+  {
+    "body": "Title\r\n=====\r\nbody\r\n\r\nSub\r\n---\r\nmore",
+    "select": "more",
+    "heading": "Sub"
+  },
+  {
+    "body": "Title\n=====\nbody\n\nSub\n---\nmore",
+    "select": "body\n\nSub\n---\nmore",
+    "heading": "Title"
+  },
+  {
+    "body": "# One\na\n# Two\nb",
+    "select": "a\n# Two\nb",
+    "heading": ""
+  },
+  {
+    "body": "# C#\ntext",
+    "select": "text",
+    "heading": "C#"
+  },
+  {
+    "body": "## Closed ##\ntext",
+    "select": "text",
+    "heading": "Closed"
+  },
+  {
+    "body": "# Real\n```\n# Fake\n```\ntext",
+    "select": "text",
+    "heading": "Real"
+  },
+  {
+    "body": "# Real\n~~~~\n~~~\n# Fake\n~~~~\ntext",
+    "select": "text",
+    "heading": "Real"
+  },
+  {
+    "body": "#NoSpace\ntext",
+    "select": "text",
+    "heading": ""
+  },
+  {
+    "body": "####### Seven\ntext",
+    "select": "text",
+    "heading": ""
+  },
+  {
+    "body": "    # Code\ntext",
+    "select": "text",
+    "heading": ""
+  },
+  {
+    "body": "#\n# \ntext",
+    "select": "text",
+    "heading": ""
+  },
+  {
+    "body": "# *Styled* `x`\ntext",
+    "select": "text",
+    "heading": "*Styled* `x`"
+  },
+  {
+    "body": "# One\n### Three\nx\n## Two\ntext",
+    "select": "text",
+    "heading": "Two"
+  },
+  {
+    "body": "# One\n### Three\nx\n## Two\ntext",
+    "select": "x\n",
+    "heading": "Three"
+  },
+  {
+    "body": "﻿# One\ntext",
+    "select": "text",
+    "heading": "One"
+  },
+  {
+    "body": "# One\ntext",
+    "select": "One",
+    "heading": "One"
+  },
+  {
+    "body": "🙂\n\n# Größe 🙂\ntext",
+    "select": "text",
+    "heading": "Größe 🙂"
+  }
+]

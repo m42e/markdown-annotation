@@ -7,7 +7,12 @@ const AnnotationContract = (() => {
     const uuid = x => string(x) && /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(x);
     const author = x => object(x) && nonempty(x.name);
     const versions = ['2.0.0', '2.1.0'];
-    const status = entry => entry.events.findLast(e => e.type !== 'replied')?.type;
+    const outcomes = ['completed', 'declined'];
+    const urn = 'urn:markdown-annotation:document-comments:';
+    const lastStatus = entry => entry.events.findLast(e => e.type !== 'replied');
+    const status = entry => lastStatus(entry)?.type;
+    const outcome = entry => lastStatus(entry)?.outcome;
+    const toLf = text => text.replace(/\r\n/g, '\n');
 
     // Keep fractional seconds as digits so ordering survives sub-millisecond precision.
     function instant(value) {
@@ -25,7 +30,8 @@ const AnnotationContract = (() => {
         const errors = [];
         const modern = p.schemaVersion === '2.1.0';
         if (!versions.includes(p.schemaVersion)) errors.push('unsupported schemaVersion');
-        if ('$schema' in p && !string(p.$schema)) errors.push('invalid $schema');
+        if ('$schema' in p && (!string(p.$schema) ||
+            (modern && p.$schema.startsWith(urn) && p.$schema !== urn + p.schemaVersion))) errors.push('invalid $schema');
         const first = instant(p.createdAt), last = instant(p.updatedAt);
         if (!first || !last || first > last) errors.push('invalid payload timestamps');
         if ('editor' in p) {
@@ -57,7 +63,8 @@ const AnnotationContract = (() => {
                 ('text' in e.section && !string(e.section.text))) fail('invalid section');
             if (!object(sel) || !string(sel.text)) fail('invalid selection');
             else {
-                if (['prefix','suffix'].some(k => k in sel && !string(sel[k]))) fail('invalid context');
+                if (['prefix','suffix'].some(k => (modern || k in sel) && !string(sel[k])))
+                    fail('invalid or missing context');
                 if (!sel.text && (op !== 'add' || !string(sel.prefix) || !string(sel.suffix) ||
                     (sel.prefix && sel.suffix))) fail('invalid empty selection');
                 if ('placement' in sel && (op !== 'add' || !['before','after'].includes(sel.placement)))
@@ -66,7 +73,10 @@ const AnnotationContract = (() => {
                     const r = sel.revision;
                     if (!object(r) || !string(r.sha256) || !/^[a-f0-9]{64}$/.test(r.sha256) ||
                         !Number.isSafeInteger(r.start) || !Number.isSafeInteger(r.end) ||
-                        r.start < 0 || r.end - r.start !== [...sel.text].length) fail('invalid revision');
+                        r.start < 0 || r.end - r.start !== [...sel.text].length ||
+                        (modern && 'lineEndings' in r && (r.lineEndings !== 'lf' ||
+                            [sel.text, sel.prefix, sel.suffix].some(s => string(s) && s.includes('\r\n')))))
+                        fail('invalid revision');
                 }
             }
             if (!Array.isArray(e.events) || !e.events.length) return fail('missing events');
@@ -82,12 +92,56 @@ const AnnotationContract = (() => {
                     (modern && type === 'replied' && nonempty(event.response)));
                 if (!allowed || !unique(events, event.eventId) || !time || time < previous || time > last ||
                     (!j && time !== created) || ('response' in event && !string(event.response)) ||
+                    (modern && 'outcome' in event && (type !== 'addressed' || !outcomes.includes(event.outcome))) ||
                     (modern && 'author' in event && !author(event.author))) fail('invalid event ' + j);
                 if (type !== 'replied') state = type;
                 previous = time;
             });
         });
+        if (modern) p.entries.forEach((e, i) => {
+            if (object(e) && 'supersedes' in e && (!uuid(e.supersedes) || !ids.has(e.supersedes.toLowerCase()) ||
+                (string(e.id) && e.supersedes.toLowerCase() === e.id.toLowerCase())))
+                errors.push('entry ' + i + ': supersedes must identify another entry');
+        });
         return errors;
+    }
+
+    // Unknown names stay valid. Names without a reverse-domain prefix are often typos.
+    const known = {
+        payload: ['$schema','schemaVersion','createdAt','updatedAt','entries','editor'],
+        editor: ['name','version','url'], author: ['name'], section: ['heading','text'],
+        entry: ['id','kind','operation','createdAt','section','selection','comment','value','events','author','supersedes'],
+        selection: ['text','prefix','suffix','placement','revision'],
+        revision: ['sha256','start','end','lineEndings'],
+        event: ['eventId','type','timestamp','response','author','outcome']
+    };
+    function lint(p) {
+        const warnings = [];
+        function check(kind, value, path) {
+            if (!object(value)) return;
+            for (const key of Object.keys(value)) if (!known[kind].includes(key) && !/^[a-z\d-]+(\.[a-z\d_-]+)+$/i.test(key))
+                warnings.push(path + ': unknown property ' + JSON.stringify(key));
+        }
+        check('payload', p, 'payload');
+        check('editor', p.editor, 'editor');
+        p.entries.forEach((e, i) => {
+            const path = 'entry ' + i;
+            check('entry', e, path);
+            check('section', e.section, path + ' section');
+            check('author', e.author, path + ' author');
+            check('selection', e.selection, path + ' selection');
+            check('revision', e.selection.revision, path + ' revision');
+            e.events.forEach((event, j) => {
+                check('event', event, path + ' event ' + j);
+                check('author', event.author, path + ' event ' + j + ' author');
+            });
+        });
+        return warnings;
+    }
+
+    // Small differences between clocks are normal. Report anything above five minutes.
+    function clockAhead(p, now = new Date().toISOString()) {
+        return instant(p.updatedAt) > instant(new Date(Date.parse(now) + 300000).toISOString());
     }
 
     function checked(p) {
@@ -140,12 +194,53 @@ const AnnotationContract = (() => {
             Object.keys(a).every(k => Object.hasOwn(b, k) && equal(a[k], b[k]));
     }
 
-    function merge(left, right, now = new Date().toISOString()) {
+    // A shared request or source revision is evidence that two reviews belong together.
+    function associated(left, right) {
+        const keys = p => p.entries.flatMap(e => {
+            const r = e.selection.revision;
+            return [e.id.toLowerCase(), ...(r ? [(r.lineEndings || 'raw') + ':' + r.sha256] : [])];
+        });
+        const seen = new Set(keys(left));
+        return keys(right).some(key => seen.has(key));
+    }
+
+    // Replies commute. Status changes must extend one shared history.
+    function mergeEvents(a, b, id) {
+        const conflict = () => { throw new Error('Conflicting request or event history: ' + id); };
+        const key = event => event.eventId.toLowerCase();
+        const index = list => new Map(list.map(event => [key(event), event]));
+        const inA = index(a), inB = index(b);
+        const sharedA = a.filter(e => inB.has(key(e))), sharedB = b.filter(e => inA.has(key(e)));
+        if (sharedA.some((e, i) => !equal(e, sharedB[i]))) conflict();
+        const statuses = [a, b].map(list => list.filter(e => e.type !== 'replied').map(key));
+        const [shorter, longer] = statuses.sort((x, y) => x.length - y.length);
+        if (shorter.some((k, i) => k !== longer[i])) conflict();
+        const result = [];
+        let i = 0, j = 0;
+        while (i < a.length || j < b.length) {
+            const x = a[i], y = b[j];
+            if (!x) result.push(b[j++]);
+            else if (!y) result.push(a[i++]);
+            else if (key(x) === key(y)) { result.push(x); i++; j++; }
+            else if (inB.has(key(x))) result.push(b[j++]);
+            else if (inA.has(key(y))) result.push(a[i++]);
+            else {
+                const s = instant(x.timestamp), t = instant(y.timestamp);
+                result.push(s < t || (s === t && key(x) < key(y)) ? a[i++] : b[j++]);
+            }
+        }
+        if (result.slice(0, -1).some(e => e.type === 'deleted')) conflict();
+        return result;
+    }
+
+    function merge(left, right, { now = new Date().toISOString(), sameDocument = false } = {}) {
         checked(left); checked(right);
         const { entries, createdAt, updatedAt, editor, $schema, ...metadata } = left;
         const { entries: incoming, createdAt: start, updatedAt: end, editor: otherEditor,
             $schema: otherSchema, ...other } = right;
         if (!equal(metadata, other)) throw new Error('Conflicting versions or payload extensions');
+        if (!sameDocument && !associated(left, right))
+            throw new Error('Nothing shows that these reviews belong to the same document. Confirm this before merging.');
         const result = entries.slice();
         const index = new Map(entries.map((e, i) => [e.id.toLowerCase(), i]));
         for (const entry of incoming) {
@@ -153,14 +248,12 @@ const AnnotationContract = (() => {
             if (i === undefined) { result.push(entry); continue; }
             const { events: a, ...original } = entries[i];
             const { events: b, ...candidate } = entry;
-            if (!equal(original, candidate) || a.slice(0, b.length).some((ev, j) => !equal(ev, b[j])))
-                throw new Error('Conflicting request or event history: ' + entry.id);
-            if (a.length < b.length) result[i] = entry;
+            if (!equal(original, candidate)) throw new Error('Conflicting request or event history: ' + entry.id);
+            result[i] = { ...entries[i], events: mergeEvents(a, b, entry.id) };
         }
-        if (instant(now) < instant(updatedAt) || instant(now) < instant(end))
-            throw new Error('Review timestamp is ahead of local clock');
+        const latest = [now, updatedAt, end].reduce((x, y) => instant(y) > instant(x) ? y : x);
         return checked({ ...left, entries: result, createdAt: instant(start) < instant(createdAt) ? start : createdAt,
-            updatedAt: now, editor: { name: 'Markdown Annotator merge' } });
+            updatedAt: latest, editor: { name: 'Markdown Annotator merge' } });
     }
     // Recognize the final storage block without parsing its JSON first.
     function splitDocument(text) {
@@ -216,6 +309,14 @@ const AnnotationContract = (() => {
         return markdown;
     }
 
-    return { splitDocument, buildDocument, validatePayload, parsePayload, merge, equal, status, instant };
+    // Return the body alone. Refuse when removal would expose an older review.
+    function finalizeDocument(text) {
+        const { body } = splitDocument(text);
+        if (splitDocument(body).raw !== null) throw new Error('Removing this review would expose an earlier embedded block.');
+        return body;
+    }
+
+    return { splitDocument, buildDocument, finalizeDocument, validatePayload, parsePayload, lint, clockAhead,
+        merge, associated, equal, status, outcome, instant, toLf };
 })();
 if (typeof module !== 'undefined') module.exports = AnnotationContract;

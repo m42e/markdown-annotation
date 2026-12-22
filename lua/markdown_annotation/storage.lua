@@ -1,5 +1,6 @@
 local M = {}
 local uv = vim.uv
+local contract = require('markdown_annotation.contract')
 
 local whitespace = {}
 for _, codepoint in ipairs({ 9, 10, 11, 12, 13, 32, 0x85, 0xa0, 0x1680,
@@ -77,44 +78,9 @@ function M.split(source)
 end
 
 local function decode(raw, label)
-  local ok, payload = pcall(vim.json.decode, raw)
-  if not ok or type(payload) ~= 'table' or (payload.schemaVersion ~= '2.0.0' and payload.schemaVersion ~= '2.1.0')
-    or type(payload.createdAt) ~= 'string' or type(payload.updatedAt) ~= 'string'
-    or not vim.islist(payload.entries) then
-    error('Invalid or unsupported annotation payload in ' .. label, 0)
-  end
-  for _, entry in ipairs(payload.entries) do
-    if type(entry) ~= 'table' or type(entry.operation) ~= 'string'
-      or type(entry.selection) ~= 'table' or type(entry.selection.text) ~= 'string'
-      or not vim.islist(entry.events) or type(entry.events[#entry.events]) ~= 'table' then
-      error('Invalid annotation entry in ' .. label, 0)
-    end
-    if payload.schemaVersion == '2.1.0' and (entry.operation == 'add' or entry.operation == 'reword')
-      and (type(entry.value) ~= 'string' or entry.value == '') then
-      error('Invalid annotation value in ' .. label, 0)
-    end
-    local modern = payload.schemaVersion == '2.1.0'
-    local function check_author(item)
-      local author = item.author
-      if modern and author ~= nil and (type(author) ~= 'table' or type(author.name) ~= 'string' or author.name == '') then
-        error('Invalid annotation author in ' .. label, 0)
-      end
-    end
-    check_author(entry)
-    local state
-    for i, event in ipairs(entry.events) do
-      if type(event) ~= 'table' then error('Invalid annotation event in ' .. label, 0) end
-      check_author(event)
-      local kind = event.type
-      local active = state == 'created' or state == 'submitted' or state == 'unmatched'
-      local allowed = (i == 1 and kind == 'created') or (i > 1 and state ~= 'deleted' and (
-        kind == 'deleted' or (kind == 'submitted' and (state == 'created' or state == 'addressed'))
-        or (kind == 'addressed' and active) or (kind == 'unmatched' and active and state ~= 'unmatched')
-        or (modern and kind == 'replied' and type(event.response) == 'string' and event.response ~= '')
-      ))
-      if not allowed then error('Invalid annotation history in ' .. label, 0) end
-      if kind ~= 'replied' then state = kind end
-    end
+  local ok, payload = pcall(contract.parse, raw)
+  if not ok then
+    error(('Invalid annotation payload in %s: %s'):format(label, payload), 0)
   end
   return payload
 end

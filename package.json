@@ -53,10 +53,19 @@
       {
         "command": "markdownAnnotator.migrateStorage",
         "title": "Migrate Markdown Annotation Storage"
+      },
+      {
+        "command": "markdownAnnotator.saveClean",
+        "title": "Save Markdown Without Annotations"
       }
     ],
     "menus": {
       "explorer/context": [
+        {
+          "command": "markdownAnnotator.saveClean",
+          "when": "resourceExtname =~ /^\\.(md|mdx|markdown)$/i",
+          "group": "navigation"
+        },
         {
           "command": "markdownAnnotator.migrateStorage",
           "when": "resourceExtname =~ /^\\.(md|mdx|markdown)$/i",

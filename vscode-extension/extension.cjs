@@ -2,7 +2,7 @@ const vscode = require('vscode');
 const { randomBytes } = require('node:crypto');
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { splitDocument, buildDocument, parsePayload, equal } = require('../simple-editor/contract.js');
+const { splitDocument, buildDocument, finalizeDocument, parsePayload, equal, status } = require('../simple-editor/contract.js');
 
 const viewType = 'markdownAnnotator.review';
 const markdownPath = /\.(md|mdx|markdown)$/i;
@@ -25,6 +25,9 @@ function activate(context) {
                     .get('annotationStorage') === 'embedded' ? 'embedded' : 'sidecar';
                 let source;
                 let lastText;
+                // VS Code hides the byte order mark, which belongs to the reviewed text.
+                let bom = '';
+                const documentText = () => bom + document.getText();
                 let sidecar;
                 let storage = preferredStorage;
                 let readError;
@@ -40,7 +43,8 @@ function activate(context) {
                         } catch (error) {
                             readError = error.message;
                         }
-                        source = lastText = document.getText();
+                        bom = await readBom(document.uri);
+                        source = lastText = documentText();
                         storage = detectStorage(source, sidecar, preferredStorage);
                         loaded = true;
                         await webview.postMessage({ type: 'document', name, reference, text: source, sidecar, storage,
@@ -55,7 +59,7 @@ function activate(context) {
                             let status = 'Annotations saved.';
                             let failed = false;
                             try {
-                                if (message.source !== source || document.getText() !== lastText) {
+                                if (message.source !== source || documentText() !== lastText) {
                                     throw new Error('The Markdown file changed. Reopen the review editor before saving.');
                                 }
                                 const text = storage === 'embedded' ? message.markdown : message.body;
@@ -66,7 +70,7 @@ function activate(context) {
                                 const sidecarIsDirty = () => vscode.workspace.textDocuments.some(open =>
                                     open.isDirty && open.uri.toString() === sidecarUri.toString());
                                 parsePayload(message.sidecar);
-                                const unchanged = () => document.getText() === lastText && !sidecarIsDirty();
+                                const unchanged = () => documentText() === lastText && !sidecarIsDirty();
                                 if (storage === 'sidecar') {
                                     if (readError) throw new Error(readError);
                                     if (message.embedded || message.body !== lastText) throw new Error('Storage conflict.');
@@ -80,9 +84,9 @@ function activate(context) {
                                     const roundTrip = splitDocument(text);
                                     if (roundTrip.body !== message.body || !equal(parsePayload(roundTrip.raw), parsePayload(message.sidecar)))
                                         throw new Error('Embedded annotation round trip failed.');
-                                    lastText = await updateMarkdown(document, text, message.body);
+                                    lastText = bom + await updateMarkdown(document, text.slice(bom.length), message.body.slice(bom.length));
                                     if (document.isDirty && !await document.save()) throw new Error('Could not save Markdown.');
-                                    if (document.getText() !== lastText) throw new Error('The Markdown file changed while saving.');
+                                    if (documentText() !== lastText) throw new Error('The Markdown file changed while saving.');
                                 }
                             } catch (error) {
                                 failed = true;
@@ -99,6 +103,11 @@ function activate(context) {
                         pendingSaves.set(uriKey, save);
                         await save;
                         if (pendingSaves.get(uriKey) === save) pendingSaves.delete(uriKey);
+                        return;
+                    }
+                    if (message?.type === 'saveClean') {
+                        await pendingSaves.get(uriKey);
+                        await saveClean(document.uri);
                         return;
                     }
                     if (message?.type === 'copyPrompt' && typeof message.text === 'string') {
@@ -145,6 +154,15 @@ function activate(context) {
                 vscode.window.showErrorMessage('Annotation migration stopped. ' + error.message);
             }
         }),
+        vscode.commands.registerCommand('markdownAnnotator.saveClean', async resource => {
+            const uri = resource ?? vscode.window.activeTextEditor?.document.uri;
+            if (!uri || !markdownPath.test(uri.path)) {
+                await vscode.window.showInformationMessage('Select a Markdown file to save without annotations.');
+                return;
+            }
+            await pendingSaves.get(uri.toString());
+            await saveClean(uri);
+        }),
         vscode.commands.registerCommand('markdownAnnotator.open', async (resource, selected) => {
             const uris = selected?.length ? selected : [resource ?? vscode.window.activeTextEditor?.document.uri];
             const markdown = uris.filter(uri => uri && markdownPath.test(uri.path));
@@ -157,6 +175,38 @@ function activate(context) {
             }
         })
     );
+}
+
+async function readBom(uri) {
+    try {
+        const bytes = await vscode.workspace.fs.readFile(uri);
+        return bytes[0] === 0xEF && bytes[1] === 0xBB && bytes[2] === 0xBF ? '\uFEFF' : '';
+    } catch { return ''; }
+}
+
+// Export the exact body on disk. The review and its sidecar stay unchanged.
+async function saveClean(uri) {
+    try {
+        if (vscode.workspace.textDocuments.some(d => d.isDirty && d.uri.toString() === uri.toString()))
+            throw new Error('Save the Markdown file first.');
+        const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(await vscode.workspace.fs.readFile(uri));
+        const clean = finalizeDocument(text);
+        const review = splitDocument(text).raw ?? await readSidecar(uri.with({ path: uri.path + '.annotations' }));
+        const open = review === undefined ? 0
+            : parsePayload(review).entries.filter(e => !['deleted', 'addressed'].includes(status(e))).length;
+        const target = await vscode.window.showSaveDialog({
+            defaultUri: uri.with({ path: uri.path.replace(/(\.[^.]+)$/, '.clean$1') }),
+            filters: { Markdown: ['md', 'mdx', 'markdown'] }
+        });
+        if (!target) return;
+        if ([uri.path, uri.path + '.annotations'].includes(target.path))
+            throw new Error('Choose a new file so that the original review is kept.');
+        await vscode.workspace.fs.writeFile(target, new TextEncoder().encode(clean));
+        if (open) vscode.window.showWarningMessage('Saved a copy without annotations. It leaves out ' + open + ' open request(s).');
+        else vscode.window.showInformationMessage('Saved a copy without annotations.');
+    } catch (error) {
+        vscode.window.showErrorMessage('Could not save a copy without annotations: ' + error.message);
+    }
 }
 
 async function readSidecar(uri) {
@@ -291,4 +341,4 @@ function renderEditor(template, webview, editorRoot) {
         .replace('<script>', `<script nonce="${nonce}">`);
 }
 
-module.exports = { activate, atomicSidecarWrite, detectStorage, migrateStorage };
+module.exports = { activate, atomicSidecarWrite, detectStorage, migrateStorage, saveClean };

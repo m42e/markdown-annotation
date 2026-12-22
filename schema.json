@@ -106,7 +106,9 @@
                     "type": "string"
                 },
                 "text": {
-                    "type": "string"
+                    "type": "string",
+                    "deprecated": true,
+                    "description": "Legacy snapshot. Accepted by readers and omitted by writers."
                 }
             },
             "additionalProperties": true
@@ -398,6 +400,15 @@
     },
     "then": {
         "properties": {
+            "$schema": {
+                "if": {
+                    "type": "string",
+                    "pattern": "^urn:markdown-annotation:document-comments:"
+                },
+                "then": {
+                    "const": "urn:markdown-annotation:document-comments:2.1.0"
+                }
+            },
             "entries": {
                 "items": {
                     "properties": {
@@ -414,22 +425,72 @@
                                         "$ref": "#/$defs/author"
                                     }
                                 },
-                                "if": {
-                                    "properties": {
-                                        "type": {
-                                            "const": "replied"
-                                        }
-                                    }
-                                },
-                                "then": {
-                                    "properties": {
-                                        "response": {
-                                            "minLength": 1
+                                "allOf": [
+                                    {
+                                        "if": {
+                                            "properties": {
+                                                "type": {
+                                                    "const": "replied"
+                                                }
+                                            }
+                                        },
+                                        "then": {
+                                            "properties": {
+                                                "response": {
+                                                    "minLength": 1
+                                                }
+                                            },
+                                            "required": [
+                                                "response"
+                                            ]
                                         }
                                     },
-                                    "required": [
-                                        "response"
-                                    ]
+                                    {
+                                        "if": {
+                                            "properties": {
+                                                "type": {
+                                                    "const": "addressed"
+                                                }
+                                            }
+                                        },
+                                        "then": {
+                                            "properties": {
+                                                "outcome": {
+                                                    "enum": [
+                                                        "completed",
+                                                        "declined"
+                                                    ]
+                                                }
+                                            }
+                                        },
+                                        "else": {
+                                            "not": {
+                                                "required": [
+                                                    "outcome"
+                                                ]
+                                            }
+                                        }
+                                    }
+                                ]
+                            }
+                        },
+                        "supersedes": {
+                            "type": "string",
+                            "format": "uuid",
+                            "description": "ID of an earlier entry that this request replaces. Informational."
+                        },
+                        "selection": {
+                            "required": [
+                                "prefix",
+                                "suffix"
+                            ],
+                            "properties": {
+                                "revision": {
+                                    "properties": {
+                                        "lineEndings": {
+                                            "const": "lf"
+                                        }
+                                    }
                                 }
                             }
                         }

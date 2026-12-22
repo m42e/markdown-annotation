@@ -55,7 +55,7 @@ annotation JSON, including event history and addressed or deleted entries.
 Choose **Open .md / PDF** or drop the exported PDF onto the editor to restore
 that source and continue reviewing. Export and reopening work locally, offline.
 
-Reopening requires an attached `.md` or `.mdx` file. The editor does not convert
+Reopening requires an attached `.md`, `.mdx` or `.markdown` file. The editor does not convert
 PDF page text into Markdown or import changes to PDF comments made in another
 reader.
 

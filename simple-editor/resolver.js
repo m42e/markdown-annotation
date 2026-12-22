@@ -1,14 +1,17 @@
-// Both callers compute the digest from the unmodified source body.
+// Callers pass the digest of comparable(body, entry), the text its revision describes.
 const AnnotationResolver = (() => {
     'use strict';
-    const { status } = typeof module === 'undefined' ? AnnotationContract : require('./contract.js');
+    const { status, toLf } = typeof module === 'undefined' ? AnnotationContract : require('./contract.js');
     const length = text => [...text].length;
+    const MAX_SIMILARITY_QUERY = 512;
+    const usesLf = entry => entry.selection.revision?.lineEndings === 'lf';
+    const comparable = (body, entry) => usesLf(entry) ? toLf(body) : body;
     const normalize = text => text.replace(/\r\n/g, '\n').normalize().replace(/\p{White_Space}+/gu, ' ');
 
-    function sections(body, label) {
-        if (!label) return [];
+    // Section 6.2.1 grammar. Offsets count code points and an open end reaches the end of the body.
+    function headings(body) {
         let fence, offset = body.startsWith('\uFEFF') ? 1 : 0, skip = false;
-        const lines = body.slice(offset).split('\n'), headings = [];
+        const lines = body.slice(offset).split('\n'), found = [], stack = [];
         for (const [i, raw] of lines.entries()) {
             const start = offset, line = i + 1 < lines.length ? raw.replace(/\r$/, '') : raw;
             offset += length(raw) + 1;
@@ -34,15 +37,24 @@ const AnnotationResolver = (() => {
                 skip = true;
             } else continue;
             name = name.replace(/^[ \t]+|[ \t]+$/g, '');
-            if (name) headings.push({ start, level, name: normalize(name) });
+            if (name) found.push({ start, level, name });
         }
-        const regions = [], stack = [];
-        for (const h of headings) {
+        for (const h of found) {
             while (stack.length && stack.at(-1).level >= h.level) stack.pop().end = h.start;
-            if (h.name === normalize(label)) regions.push(h);
             stack.push(h);
         }
-        return regions;
+        return found;
+    }
+
+    const contains = (region, start, end) => region.start <= start && (region.end ?? Infinity) >= end;
+
+    function sections(body, label) {
+        return label ? headings(body).filter(h => normalize(h.name) === normalize(label)) : [];
+    }
+
+    // Later regions are nested in or follow earlier ones, so the last match is the innermost.
+    function headingFor(body, start, end) {
+        return headings(body).findLast(h => contains(h, start, end))?.name ?? '';
     }
 
     // Decompose each scalar and track its origin. Canonical reordering preserves
@@ -81,15 +93,51 @@ const AnnotationResolver = (() => {
         return { chars, range, split };
     }
 
+    // Find where any close match could end, then mark the starts that could reach it.
+    // This takes one pass over the text and never discards a qualifying span.
+    function promising(chars, query, shortest, longest) {
+        const n = chars.length, m = query.length, starts = new Uint8Array(n + 1);
+        const row = Uint32Array.from({ length: m + 1 }, (_, k) => k);
+        let marked = 0;
+        for (let end = 1; end <= n; end++) {
+            let diagonal = 0;
+            for (let k = 1; k <= m; k++) {
+                const above = row[k];
+                row[k] = Math.min(above + 1, row[k - 1] + 1, diagonal + (query[k - 1] !== chars[end - 1]));
+                diagonal = above;
+            }
+            if (4 * row[m] > m) continue;
+            for (let i = Math.max(marked, end - longest, 0); i <= end - shortest; i++) starts[i] = 1;
+            marked = Math.max(marked, end - shortest + 1);
+        }
+        return starts;
+    }
+
+    // Search LF text for entries marked that way, then report offsets in the original body.
     function resolve(body, entry, digest) {
+        if (!usesLf(entry)) return locate(body, entry, digest);
+        const converted = typeof entry.value === 'string' ? { ...entry, value: toLf(entry.value) } : entry;
+        const result = locate(toLf(body), converted, digest);
+        if (!body.includes('\r\n')) return result;
+        const offsets = [], source = [...body];
+        for (let i = 0; i < source.length; i++) {
+            offsets.push(i);
+            if (source[i] === '\r' && source[i + 1] === '\n') i++;
+        }
+        offsets.push(source.length);
+        return { ...result, candidates: result.candidates.map(c =>
+            ({ ...c, start: offsets[c.start], end: offsets[c.end] })) };
+    }
+
+    function locate(body, entry, digest) {
         const { text, prefix, suffix, revision, placement } = entry.selection;
         const label = entry.section?.heading || '', regions = sections(body, label);
         const missing = !!label && !regions.length;
-        const local = c => !regions.length || regions.some(r => r.start <= c.start && (r.end ?? Infinity) >= c.end);
+        const local = c => !regions.length || regions.some(r => contains(r, c.start, c.end));
         const source = [...body], n = source.length;
         const complete = prefix !== undefined && suffix !== undefined;
         const active = !entry.events || ['created','submitted','unmatched'].includes(status(entry));
-        const finish = (state, matches = [], verified = false) => {
+        const finish = (state, matches = [], verified = false, extra = {}) => {
             const unique = new Map();
             for (const m of matches) unique.set([m.start,m.end,m.purpose].join(), m);
             const candidates = [...unique.values()];
@@ -103,8 +151,7 @@ const AnnotationResolver = (() => {
                     + (after.length ? common(after, [...normalize(source.slice(c.end).join(''))]) : 0);
                 candidates.sort((a,b) => local(b) - local(a) || b.score - a.score || a.start - b.start);
             }
-            return { state, relocated, canApplyUnattended: Boolean(verified && !relocated && entry.operation !== 'comment' &&
-                    (entry.operation === 'delete' || entry.value?.length)),
+            return { state, relocated, locationVerified: verified && !relocated, ...extra,
                 candidates: candidates.map(({ start, end, purpose }) => ({ start, end, purpose })) };
         };
         if (!active) return finish('unmatched');
@@ -150,21 +197,47 @@ const AnnotationResolver = (() => {
                 if (evidence.length) return finish('ambiguous', evidence);
             }
         }
+        // An earlier edit may have damaged the context after this one was applied.
+        // Its value beside or around the candidate is evidence unless it was there originally.
+        function completed(c) {
+            const value = [...(entry.value ?? '')], size = value.length;
+            const at = (chars, start) => start >= 0 && value.every((ch, i) => ch === chars[start + i]);
+            if (!size || c.uncertain || !['add','reword'].includes(entry.operation)) return c;
+            const recorded = [...(prefix ?? ''), ...text, ...(suffix ?? '')], origin = length(prefix ?? '');
+            if (entry.operation === 'add') {
+                const shift = placement === 'before' ? -size : length(text);
+                const start = placement === 'before' ? c.start - size : c.end;
+                if (!at(source, start) || at(recorded, origin + shift)) return c;
+                return { start, end: start + size, purpose: 'completion' };
+            }
+            for (let start = Math.max(0, c.end - size); start <= c.start; start++)
+                if (at(source, start) && !at(recorded, origin + start - c.start))
+                    return { start, end: start + size, purpose: 'completion' };
+            return c;
+        }
+        function review(matches) {
+            const checked = matches.map(completed);
+            return finish(checked.some(c => c.purpose === 'completion') ? 'ambiguous' : 'fuzzy', checked);
+        }
         const exact = text ? literal : literal.filter(local);
         if (exact.length) return finish('exact', exact);
         const folded = original(true).filter(c => text || local(c));
         if (folded.length) return finish('fuzzy', folded);
         if (!text) return finish('unmatched');
         const partial = search('',text,'','source',true,true);
-        if (partial.length) return finish('ambiguous', partial);
+        if (partial.length) return review(partial);
         const query = [...normalize(text)], m = query.length;
         const chars = normalized.chars;
+        if (m > MAX_SIMILARITY_QUERY) return finish('unmatched', [], false, { similaritySkipped: true });
+        const shortest = Math.ceil(4*m/5), longest = Math.floor(5*m/4);
+        const starts = promising(chars, query, shortest, longest);
         // Each row scores every eligible span starting at i in a single pass.
         for (const inRegion of regions.length ? [true, false] : [false]) {
             let best = [], distance = 1, denominator = 1;
-            for (let i = 0; i + Math.ceil(4*m/5) <= chars.length; i++) {
+            for (let i = 0; i + shortest <= chars.length; i++) {
+                if (!starts[i]) continue;
                 let row = Array.from({length:m+1}, (_,k) => k);
-                for (let j = 1; j <= Math.min(chars.length-i, Math.floor(5*m/4)); j++) {
+                for (let j = 1; j <= Math.min(chars.length-i, longest); j++) {
                     const next = [j];
                     for (let k = 1; k <= m; k++) next.push(Math.min(row[k]+1,next[k-1]+1,row[k-1]+(query[k-1] !== chars[i+j-1])));
                     row = next;
@@ -178,11 +251,11 @@ const AnnotationResolver = (() => {
                     best.push({ ...span, purpose:'source' });
                 }
             }
-            if (best.length) return finish('fuzzy', best);
+            if (best.length) return review(best);
         }
         return finish('unmatched');
     }
 
-    return { resolve };
+    return { resolve, comparable, headingFor };
 })();
 if (typeof module !== 'undefined') module.exports = AnnotationResolver;

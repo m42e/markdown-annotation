@@ -49,11 +49,37 @@ test('reject stale, relocated, inactive and incomplete edits while respecting re
     assert.throws(() => applyBatch('a old',[invalid]),/eligible/);
 });
 
+test('LF revisions survive line ending changes and keep the style of the document', () => {
+    const lf = '# A\n\n🙂 red\nend\n', crlf = lf.replace(/\n/g,'\r\n');
+    const item = edit(lf,'red','one\ntwo');
+    item.selection.revision.lineEndings = 'lf';
+    assert.equal(resolve(lf,item).locationVerified,true);
+    const result = resolve(crlf,item);
+    assert.equal(result.locationVerified,true);
+    const [{start,end}] = result.candidates;
+    assert.equal([...crlf].slice(start,end).join(''),'red');
+    assert.equal(applyBatch(crlf,[item]),crlf.replace('red','one\r\ntwo'));
+    assert.equal(applyBatch(lf,[item]),lf.replace('red','one\ntwo'));
+    assert.equal(resolve(crlf.replace('red','one\r\ntwo'),item).state,'applied');
+    const span = edit(lf,'red\nend','x');
+    span.selection.revision.lineEndings = 'lf';
+    assert.equal(applyBatch(crlf,[span]),'# A\r\n\r\n🙂 x\r\n');
+    delete item.selection.revision.lineEndings;
+    assert.equal(resolve(crlf,item).locationVerified,false);
+});
+
+test('long similarity searches are skipped with a diagnostic', () => {
+    const selection = {text:'a'.repeat(513),prefix:'',suffix:''};
+    const result = resolve('b'.repeat(600),{operation:'comment',selection});
+    assert.equal(result.state,'unmatched');
+    assert.equal(result.similaritySkipped,true);
+});
+
 test('Setext heading, fenced example, normalized split and fuzzy similarity', () => {
     const body = 'Title\n=====\nold\n~~~\n# Ignored\n~~~';
     const item = edit(body,'old','new');
     item.section = {heading:'Title'};
-    assert.equal(resolve(body,item).canApplyUnattended,true);
+    assert.equal(resolve(body,item).locationVerified,true);
     item.section.heading = 'Ignored';
     assert.equal(resolve(body,item).relocated,true);
     const deletion = {operation:'delete',selection:{text:'red',prefix:'A ',suffix:' car'}};

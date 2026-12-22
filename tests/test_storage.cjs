@@ -4,12 +4,16 @@ const os = require('node:os');
 const path = require('node:path');
 const Module = require('node:module');
 
+const messages = [];
+let pickTarget;
 const vscode = {
-    workspace: { textDocuments: [], fs: { readFile: uri => fs.readFile(uri.fsPath).catch(error => {
+    workspace: { textDocuments: [], fs: { writeFile: (uri, data) => fs.writeFile(uri.fsPath, data), readFile: uri => fs.readFile(uri.fsPath).catch(error => {
         if (error.code === 'ENOENT') error.code = 'FileNotFound';
         throw error;
     }) } },
-    window: { showWarningMessage: async (_, options, choice) => choice, showInformationMessage() {} }
+    window: { showWarningMessage: async (message, options, choice) => { messages.push(message); return choice; },
+        showInformationMessage: message => { messages.push(message); }, showErrorMessage: message => { messages.push(message); },
+        showSaveDialog: async options => pickTarget(options.defaultUri) }
 };
 const originalLoad = Module._load;
 Module._load = function (request, parent, isMain) {
@@ -67,6 +71,26 @@ async function run() {
         await extension.migrateStorage(doc);
         assert.equal(await fs.readFile(doc.path,'utf8'),'Draft');
         assert.equal(await fs.readFile(target,'utf8'),raw);
+
+        // A clean copy keeps the exact body and leaves the review alone.
+        const { buildDocument } = require('../simple-editor/contract.js');
+        const body = '\uFEFF# Notes\r\n\r\nDraft\n';
+        const reviewed = buildDocument(body, JSON.parse(raw));
+        await fs.rm(target);
+        await fs.writeFile(doc.path, reviewed);
+        doc.toString = () => doc.path;
+        const clean = path.join(root,'doc.clean.md');
+        pickTarget = uri => uri;
+        await extension.saveClean(doc);
+        assert.match(messages.at(-1),/Saved a copy/);
+        assert.equal(await fs.readFile(clean,'utf8'),body);
+        pickTarget = () => doc;
+        await extension.saveClean(doc);
+        assert.match(messages.at(-1),/Choose a new file/);
+        assert.equal(await fs.readFile(doc.path,'utf8'),reviewed);
+        await fs.writeFile(doc.path, buildDocument(reviewed, JSON.parse(raw)));
+        await extension.saveClean(doc);
+        assert.match(messages.at(-1),/earlier embedded/);
     } finally {
         await fs.rm(root, { recursive: true, force: true });
     }

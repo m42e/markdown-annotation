@@ -153,8 +153,11 @@ async function run() {
         ]), [
             ['reword', 'original', undefined], ['add', 'Keep', 'before'], ['add', 'Keep', 'after'], ['delete', 'obsolete', undefined]
         ].map(([operation, anchor, placement]) => [
-            operation, anchor, placement, [...source.slice(0, source.indexOf(anchor))].length
+            operation, anchor, placement, [...source.slice(0, source.indexOf(anchor)).replaceAll('\r\n', '\n')].length
         ]));
+        assert.ok(review.annotations.every(({ section, selection }) =>
+            section.heading === 'Review' && selection.revision.lineEndings === 'lf'));
+        await editor.getByRole('button', { name: 'Save without annotations' }).waitFor();
 
         await editor.locator('.card').filter({ hasText: 'original' }).getByRole('button', { name: 'Addressed', exact: true }).click();
         await editor.locator('.card').filter({ hasText: 'obsolete' }).getByRole('button', { name: 'Delete', exact: true }).click();
@@ -184,16 +187,26 @@ async function run() {
 
         // Start with an embedded review despite the sidecar preference.
         const { buildDocument, splitDocument } = require('../simple-editor/contract.js');
-        await fs.writeFile(sourceFile, buildDocument(source, existing));
+        const marked = '\uFEFF' + source;
+        await fs.writeFile(sourceFile, buildDocument(marked, existing));
         await fs.unlink(sidecar);
         app = await launch('separate-again', 'sidecar');
         const separate = await openReview(app);
         assert.equal(await separate.locator('.card').count(), 4);
         await suggest(separate, 'obsolete', 'Comment', 'Keep existing embedded review');
         await separate.getByText('Annotations saved.', { exact: true }).waitFor();
+        await separate.locator('.card').filter({ hasText: 'Keep existing sidecar' }).getByRole('button', { name: 'Decline', exact: true }).click();
+        await separate.locator('.state-declined').waitFor();
+        // Saves are queued, so wait for the declined request to reach the file.
+        for (let i = 0; i < 50 && !(await fs.readFile(sourceFile, 'utf8')).includes('"declined"'); i++)
+            await new Promise(resolve => setTimeout(resolve, 100));
         const saved = splitDocument(await fs.readFile(sourceFile, 'utf8'));
-        assert.equal(saved.body, source);
-        assert.equal(JSON.parse(saved.raw).entries.length, 6);
+        assert.equal(saved.body, marked);
+        const entries = JSON.parse(saved.raw).entries;
+        assert.equal(entries.length, 6);
+        assert.ok(entries.some(entry => entry.events.at(-1).outcome === 'declined'));
+        const { resolve } = require('../lib/resolver.cjs');
+        assert.equal(resolve(marked, entries.at(-1)).locationVerified, true);
         await assert.rejects(fs.access(sidecar), { code: 'ENOENT' });
         console.log('PASS: VS Code theme, CRLF Markdown, inline annotations, clipboard, and both storage modes');
     } finally {

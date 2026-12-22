@@ -97,7 +97,7 @@ const path = require('path');
         const restoredDraft = await page.evaluate(async () => {
             await state.bodyDigest;
             const entry = state.payload.entries[0];
-            return { body: state.body, verified: state.resolved.get(entry.id).canApplyUnattended };
+            return { body: state.body, verified: state.resolved.get(entry.id).locationVerified };
         });
         if (restoredDraft.body !== draft || !restoredDraft.verified)
             throw Error('PDF reopening changed the exact source revision');

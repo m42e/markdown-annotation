@@ -1,0 +1,709 @@
+{
+ "base": {
+  "$schema": "urn:markdown-annotation:document-comments:2.1.0",
+  "schemaVersion": "2.1.0",
+  "createdAt": "2026-01-01T00:00:00Z",
+  "updatedAt": "2026-01-02T00:00:00Z",
+  "entries": [
+   {
+    "id": "00000000-0000-4000-8000-000000000001",
+    "kind": "text-edit",
+    "operation": "reword",
+    "createdAt": "2026-01-01T00:00:00Z",
+    "section": {
+     "heading": ""
+    },
+    "value": "new",
+    "selection": {
+     "text": "🙂x",
+     "prefix": "a",
+     "suffix": "b",
+     "revision": {
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "start": 1,
+      "end": 3,
+      "lineEndings": "lf"
+     }
+    },
+    "events": [
+     {
+      "eventId": "00000000-0000-4000-8000-000000000002",
+      "type": "created",
+      "timestamp": "2026-01-01T00:00:00Z"
+     }
+    ]
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000003",
+    "kind": "comment",
+    "operation": "comment",
+    "createdAt": "2026-01-01T00:00:00Z",
+    "section": {
+     "heading": "H"
+    },
+    "comment": "why",
+    "supersedes": "00000000-0000-4000-8000-000000000001",
+    "selection": {
+     "text": "x",
+     "prefix": "",
+     "suffix": ""
+    },
+    "events": [
+     {
+      "eventId": "00000000-0000-4000-8000-000000000004",
+      "type": "created",
+      "timestamp": "2026-01-01T00:00:00Z"
+     },
+     {
+      "eventId": "00000000-0000-4000-8000-000000000005",
+      "type": "addressed",
+      "timestamp": "2026-01-01T01:00:00+01:00",
+      "outcome": "declined"
+     }
+    ]
+   }
+  ]
+ },
+ "cases": [
+  {
+   "name": "base",
+   "valid": true,
+   "edits": [],
+   "valid20": true
+  },
+  {
+   "name": "missing prefix",
+   "valid": false,
+   "edits": [
+    {
+     "path": [
+      "entries",
+      0,
+      "selection",
+      "prefix"
+     ],
+     "remove": true
+    }
+   ],
+   "valid20": true
+  },
+  {
+   "name": "empty value",
+   "valid": false,
+   "edits": [
+    {
+     "path": [
+      "entries",
+      0,
+      "value"
+     ],
+     "value": ""
+    }
+   ],
+   "valid20": true
+  },
+  {
+   "name": "missing value",
+   "valid": false,
+   "edits": [
+    {
+     "path": [
+      "entries",
+      0,
+      "value"
+     ],
+     "remove": true
+    }
+   ],
+   "valid20": false
+  },
+  {
+   "name": "null value",
+   "valid": false,
+   "edits": [
+    {
+     "path": [
+      "entries",
+      0,
+      "value"
+     ],
+     "value": null
+    }
+   ],
+   "valid20": false
+  },
+  {
+   "name": "wrong kind",
+   "valid": false,
+   "edits": [
+    {
+     "path": [
+      "entries",
+      0,
+      "kind"
+     ],
+     "value": "comment"
+    }
+   ],
+   "valid20": false
+  },
+  {
+   "name": "placement on reword",
+   "valid": false,
+   "edits": [
+    {
+     "path": [
+      "entries",
+      0,
+      "selection",
+      "placement"
+     ],
+     "value": "after"
+    }
+   ],
+   "valid20": false
+  },
+  {
+   "name": "empty reword selection",
+   "valid": false,
+   "edits": [
+    {
+     "path": [
+      "entries",
+      0,
+      "selection",
+      "text"
+     ],
+     "value": ""
+    },
+    {
+     "path": [
+      "entries",
+      0,
+      "selection",
+      "revision"
+     ],
+     "remove": true
+    }
+   ],
+   "valid20": false
+  },
+  {
+   "name": "revision length counts code points",
+   "valid": false,
+   "edits": [
+    {
+     "path": [
+      "entries",
+      0,
+      "selection",
+      "revision",
+      "end"
+     ],
+     "value": 4
+    }
+   ],
+   "valid20": false
+  },
+  {
+   "name": "uppercase digest",
+   "valid": false,
+   "edits": [
+    {
+     "path": [
+      "entries",
+      0,
+      "selection",
+      "revision",
+      "sha256"
+     ],
+     "value": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    }
+   ],
+   "valid20": false
+  },
+  {
+   "name": "fractional offset",
+   "valid": false,
+   "edits": [
+    {
+     "path": [
+      "entries",
+      0,
+      "selection",
+      "revision",
+      "start"
+     ],
+     "value": 1.5
+    },
+    {
+     "path": [
+      "entries",
+      0,
+      "selection",
+      "revision",
+      "end"
+     ],
+     "value": 3.5
+    }
+   ],
+   "valid20": false
+  },
+  {
+   "name": "unknown line endings",
+   "valid": false,
+   "edits": [
+    {
+     "path": [
+      "entries",
+      0,
+      "selection",
+      "revision",
+      "lineEndings"
+     ],
+     "value": "crlf"
+    }
+   ],
+   "valid20": true
+  },
+  {
+   "name": "CRLF in an LF anchor",
+   "valid": false,
+   "edits": [
+    {
+     "path": [
+      "entries",
+      0,
+      "selection",
+      "suffix"
+     ],
+     "value": "\r\n"
+    }
+   ],
+   "valid20": true
+  },
+  {
+   "name": "schema name of another version",
+   "valid": false,
+   "edits": [
+    {
+     "path": [
+      "$schema"
+     ],
+     "value": "urn:markdown-annotation:document-comments:2.0.0"
+    }
+   ],
+   "valid20": true
+  },
+  {
+   "name": "foreign schema name",
+   "valid": true,
+   "edits": [
+    {
+     "path": [
+      "$schema"
+     ],
+     "value": "https://example.org/s"
+    }
+   ],
+   "valid20": true
+  },
+  {
+   "name": "unknown outcome",
+   "valid": false,
+   "edits": [
+    {
+     "path": [
+      "entries",
+      1,
+      "events",
+      1,
+      "outcome"
+     ],
+     "value": "maybe"
+    }
+   ],
+   "valid20": true
+  },
+  {
+   "name": "outcome on created",
+   "valid": false,
+   "edits": [
+    {
+     "path": [
+      "entries",
+      0,
+      "events",
+      0,
+      "outcome"
+     ],
+     "value": "completed"
+    }
+   ],
+   "valid20": true
+  },
+  {
+   "name": "unspecified outcome",
+   "valid": true,
+   "edits": [
+    {
+     "path": [
+      "entries",
+      1,
+      "events",
+      1,
+      "outcome"
+     ],
+     "remove": true
+    }
+   ],
+   "valid20": true
+  },
+  {
+   "name": "supersedes itself",
+   "valid": false,
+   "edits": [
+    {
+     "path": [
+      "entries",
+      1,
+      "supersedes"
+     ],
+     "value": "00000000-0000-4000-8000-000000000003"
+    }
+   ],
+   "valid20": true
+  },
+  {
+   "name": "supersedes a missing entry",
+   "valid": false,
+   "edits": [
+    {
+     "path": [
+      "entries",
+      1,
+      "supersedes"
+     ],
+     "value": "00000000-0000-4000-8000-000000000009"
+    }
+   ],
+   "valid20": true
+  },
+  {
+   "name": "duplicate entry ID in another case",
+   "valid": false,
+   "edits": [
+    {
+     "path": [
+      "entries",
+      1,
+      "id"
+     ],
+     "value": "00000000-0000-4000-8000-000000000001"
+    }
+   ],
+   "valid20": false
+  },
+  {
+   "name": "duplicate event ID",
+   "valid": false,
+   "edits": [
+    {
+     "path": [
+      "entries",
+      1,
+      "events",
+      1,
+      "eventId"
+     ],
+     "value": "00000000-0000-4000-8000-000000000004"
+    }
+   ],
+   "valid20": false
+  },
+  {
+   "name": "malformed ID",
+   "valid": false,
+   "edits": [
+    {
+     "path": [
+      "entries",
+      0,
+      "id"
+     ],
+     "value": "0000000-00000-4000-8000-000000000001"
+    }
+   ],
+   "valid20": false
+  },
+  {
+   "name": "empty author",
+   "valid": false,
+   "edits": [
+    {
+     "path": [
+      "entries",
+      0,
+      "author"
+     ],
+     "value": {
+      "name": ""
+     }
+    }
+   ],
+   "valid20": true
+  },
+  {
+   "name": "impossible date",
+   "valid": false,
+   "edits": [
+    {
+     "path": [
+      "updatedAt"
+     ],
+     "value": "2026-02-30T00:00:00Z"
+    }
+   ],
+   "valid20": false
+  },
+  {
+   "name": "missing time zone",
+   "valid": false,
+   "edits": [
+    {
+     "path": [
+      "updatedAt"
+     ],
+     "value": "2026-01-02T00:00:00"
+    }
+   ],
+   "valid20": false
+  },
+  {
+   "name": "update before events",
+   "valid": false,
+   "edits": [
+    {
+     "path": [
+      "updatedAt"
+     ],
+     "value": "2025-12-31T23:59:59Z"
+    }
+   ],
+   "valid20": false
+  },
+  {
+   "name": "event moves backward",
+   "valid": false,
+   "edits": [
+    {
+     "path": [
+      "entries",
+      1,
+      "events",
+      1,
+      "timestamp"
+     ],
+     "value": "2026-01-01T00:59:59+01:00"
+    }
+   ],
+   "valid20": false
+  },
+  {
+   "name": "fraction after creation",
+   "valid": false,
+   "edits": [
+    {
+     "path": [
+      "entries",
+      1,
+      "events",
+      0,
+      "timestamp"
+     ],
+     "value": "2026-01-01T00:00:00.001Z"
+    }
+   ],
+   "valid20": false
+  },
+  {
+   "name": "same instant with zero fraction",
+   "valid": true,
+   "edits": [
+    {
+     "path": [
+      "entries",
+      1,
+      "events",
+      0,
+      "timestamp"
+     ],
+     "value": "2026-01-01T00:00:00.000Z"
+    }
+   ],
+   "valid20": true
+  },
+  {
+   "name": "entries as an object",
+   "valid": false,
+   "edits": [
+    {
+     "path": [
+      "entries"
+     ],
+     "value": {}
+    }
+   ],
+   "valid20": false
+  },
+  {
+   "name": "section as an array",
+   "valid": false,
+   "edits": [
+    {
+     "path": [
+      "entries",
+      0,
+      "section"
+     ],
+     "value": []
+    }
+   ],
+   "valid20": false
+  },
+  {
+   "name": "relative editor URL",
+   "valid": false,
+   "edits": [
+    {
+     "path": [
+      "editor"
+     ],
+     "value": {
+      "name": "E",
+      "url": "x/y"
+     }
+    }
+   ],
+   "valid20": false
+  },
+  {
+   "name": "unknown properties",
+   "valid": true,
+   "edits": [
+    {
+     "path": [
+      "entries",
+      0,
+      "org.example.note"
+     ],
+     "value": {
+      "a": [
+       null,
+       1.5
+      ]
+     }
+    }
+   ],
+   "valid20": true
+  }
+ ],
+ "raw": [
+  {
+   "text": "{}{}",
+   "valid": false
+  },
+  {
+   "text": "{\"schemaVersion\":\"2.1.0\",\"createdAt\":\"2026-01-01T00:00:00Z\",\"updatedAt\":\"2026-01-01T00:00:00Z\",\"entries\":[]}",
+   "valid": true
+  },
+  {
+   "text": "{\"schemaVersion\":\"2.1.0\",\"createdAt\":\"2026-01-01T00:00:00Z\",\"updatedAt\":\"2026-01-01T00:00:00Z\",\"entries\":[],\"x\":1,\"x\":1}",
+   "valid": false
+  },
+  {
+   "text": "{\"schemaVersion\":\"2.1.0\",\"createdAt\":\"2026-01-01T00:00:00Z\",\"updatedAt\":\"2026-01-01T00:00:00Z\",\"entries\":[],\"x\":1,\"\\u0078\":1}",
+   "valid": false
+  },
+  {
+   "text": "{\"schemaVersion\":\"2.1.0\",\"createdAt\":\"2026-01-01T00:00:00Z\",\"updatedAt\":\"2026-01-01T00:00:00Z\",\"entries\":[],\"x\":{\"a\":1,\"a\":1}}",
+   "valid": false
+  },
+  {
+   "text": "{\"schemaVersion\":\"2.1.0\",\"createdAt\":\"2026-01-01T00:00:00Z\",\"updatedAt\":\"2026-01-01T00:00:00Z\",\"entries\":[],\"x\":\"\\ud800\"}",
+   "valid": false
+  },
+  {
+   "text": "{\"schemaVersion\":\"2.1.0\",\"createdAt\":\"2026-01-01T00:00:00Z\",\"updatedAt\":\"2026-01-01T00:00:00Z\",\"entries\":[],\"x\":\"\\ud83d\\ude42\"}",
+   "valid": true
+  },
+  {
+   "text": "{\"schemaVersion\":\"2.1.0\",\"createdAt\":\"2026-01-01T00:00:00Z\",\"updatedAt\":\"2026-01-01T00:00:00Z\",\"entries\":[],\"x\":01}",
+   "valid": false
+  },
+  {
+   "text": "{\"schemaVersion\":\"2.1.0\",\"createdAt\":\"2026-01-01T00:00:00Z\",\"updatedAt\":\"2026-01-01T00:00:00Z\",\"entries\":[],\"x\":0x10}",
+   "valid": false
+  },
+  {
+   "text": "{\"schemaVersion\":\"2.1.0\",\"createdAt\":\"2026-01-01T00:00:00Z\",\"updatedAt\":\"2026-01-01T00:00:00Z\",\"entries\":[],\"x\":NaN}",
+   "valid": false
+  },
+  {
+   "text": "{\"schemaVersion\":\"2.1.0\",\"createdAt\":\"2026-01-01T00:00:00Z\",\"updatedAt\":\"2026-01-01T00:00:00Z\",\"entries\":[],\"x\":1.}",
+   "valid": false
+  },
+  {
+   "text": "{\"schemaVersion\":\"2.1.0\",\"createdAt\":\"2026-01-01T00:00:00Z\",\"updatedAt\":\"2026-01-01T00:00:00Z\",\"entries\":[],\"x\":10.00e-1}",
+   "valid": true
+  },
+  {
+   "text": "{\"schemaVersion\":\"2.1.0\",\"createdAt\":\"2026-01-01T00:00:00Z\",\"updatedAt\":\"2026-01-01T00:00:00Z\",\"entries\":[],\"x\":-0.5}",
+   "valid": true
+  },
+  {
+   "text": "{\"schemaVersion\":\"2.1.0\",\"createdAt\":\"2026-01-01T00:00:00Z\",\"updatedAt\":\"2026-01-01T00:00:00Z\",\"entries\":[],\"x\":1.23456789012345678}",
+   "valid": false
+  },
+  {
+   "text": "{\"schemaVersion\":\"2.1.0\",\"createdAt\":\"2026-01-01T00:00:00Z\",\"updatedAt\":\"2026-01-01T00:00:00Z\",\"entries\":[],\"x\":1e999}",
+   "valid": false
+  },
+  {
+   "text": "{\"schemaVersion\":\"2.1.0\",\"createdAt\":\"2026-01-01T00:00:00Z\",\"updatedAt\":\"2026-01-01T00:00:00Z\",\"entries\":[],\"x\":\"a\nb\"}",
+   "valid": false
+  },
+  {
+   "text": "{\"schemaVersion\":\"2.1.0\",\"createdAt\":\"2026-01-01T00:00:00Z\",\"updatedAt\":\"2026-01-01T00:00:00Z\",\"entries\":[],\"x\":\"\\q\"}",
+   "valid": false
+  },
+  {
+   "text": "{\"schemaVersion\":\"2.1.0\",\"createdAt\":\"2026-01-01T00:00:00Z\",\"updatedAt\":\"2026-01-01T00:00:00Z\",\"entries\":[],\"x\":[1,]}",
+   "valid": false
+  },
+  {
+   "text": "{\"schemaVersion\":\"2.1.0\",\"createdAt\":\"2026-01-01T00:00:00Z\",\"updatedAt\":\"2026-01-01T00:00:00Z\",\"entries\":[],}",
+   "valid": false
+  },
+  {
+   "text": "{\"schemaVersion\":\"2.1.0\",\"createdAt\":\"2026-01-01T00:00:00Z\",\"updatedAt\":\"2026-01-01T00:00:00Z\",\"entries\":[],\"x\":[[],{},null,true]}",
+   "valid": true
+  },
+  {
+   "text": " \r\n\t{\"schemaVersion\":\"2.1.0\",\"createdAt\":\"2026-01-01T00:00:00Z\",\"updatedAt\":\"2026-01-01T00:00:00Z\",\"entries\":[]}\n",
+   "valid": true
+  },
+  {
+   "text": "﻿{\"schemaVersion\":\"2.1.0\",\"createdAt\":\"2026-01-01T00:00:00Z\",\"updatedAt\":\"2026-01-01T00:00:00Z\",\"entries\":[]}",
+   "valid": false
+  },
+  {
+   "text": "[]",
+   "valid": false
+  },
+  {
+   "text": "null",
+   "valid": false
+  }
+ ]
+}

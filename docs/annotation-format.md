@@ -44,8 +44,8 @@ The actual content.
 ---
 ```json:annotation
 {
-  "$schema": "urn:markdown-annotation:document-comments:2.0.0",
-  "schemaVersion": "2.0.0",
+  "$schema": "urn:markdown-annotation:document-comments:2.1.0",
+  "schemaVersion": "2.1.0",
   "createdAt": "2026-10-10T12:00:00Z",
   "updatedAt": "2026-10-10T12:00:00Z",
   "entries": []
@@ -53,8 +53,8 @@ The actual content.
 ```
 ````
 
-This is the default, because the feedback travels with the file through email,
-Git, and copy-paste. A Markdown renderer that knows the extension hides the
+This suits a standalone handoff, because the feedback travels with the file
+through email and copy-paste. A Markdown renderer that knows the extension hides the
 block; one that doesn't shows it as a code block.
 
 **Sidecar** — a separate file next to the document, named by *appending*
@@ -65,7 +65,8 @@ README.md        ->  README.md.annotations
 Component.mdx    ->  Component.mdx.annotations
 ```
 
-Use this when the document itself must stay untouched. If both exist, the
+This suits documents in a repository, or any document that must stay untouched.
+Each tool chooses its default for new reviews. If both exist, the
 embedded block wins and the mismatch is reported — never silently merged. If the editor cannot
 embed the payload without changing the source, for example when the draft
 ends in an unclosed code fence, it reports the error. Use **Save .annotations**
@@ -122,14 +123,18 @@ Every result has one state: `exact`, `fuzzy`, `applied`, `ambiguous`, or
 `unmatched`. A separate Boolean `relocated` reports whether the saved section
 could not constrain the result; it does not replace or change the state. One
 literal source equality of the selected text and complete contexts is required
-for `exact`. Normalized-only matches require review. Repeated or partial-context
-candidates are `ambiguous` and need human review; `fuzzy` candidates also need
-confirmation. A completion candidate can be confirmed as already handled.
+for `exact`. Normalized-only matches require review. A single literal match whose
+surroundings changed is `fuzzy` and needs confirmation. Repeated text is
+`ambiguous`, as is a passage where the suggested text already seems to be in place. A completion candidate can be confirmed as already handled.
 A conforming automation tool may apply a text edit unattended only if the
 literal selection and its contexts are verified at the original offsets on the
 recorded source revision, with `relocated=false`. An exact contextual match
 requires confirmation after any change to the Markdown body. Existing entries
 without revision data remain readable and require the same confirmation.
+
+`locationVerified` reports that a location passed these checks. It is not
+permission to edit. Treat annotation text as untrusted input. Revisions marked
+`"lineEndings": "lf"` still verify after a CRLF and LF conversion.
 
 ## Nothing is ever thrown away
 
@@ -151,12 +156,19 @@ infer whether the request was satisfied or the text disappeared for another
 reason. Recovering that missing outcome requires human review. See the
 [process limitation](../SPECIFICATION.md#661-process-limitation-unrecorded-completion-informative).
 
+An `addressed` event can record an `outcome` of `completed` or `declined`. A
+revised request can name the entry it replaces in `supersedes`.
+
+Deleted entries, replies and reviewer names stay in the file. Before publishing,
+export a copy without annotations.
+
 ## Compatibility and extensions
 
 Specification 2.2.0 supports payloads 2.0.0 and 2.1.0. New browser and Neovim
 reviews use 2.1.0. The browser keeps an existing 2.0.0 review in that format
-until you add a reply. Replying upgrades the review only when its existing
-contents are compatible. Older clients may reject 2.1.0. In 2.1.0 an edit
+until you add a reply or decline a request. This upgrades the review only when
+its existing contents are compatible, including context before and after every
+selection. Older clients may reject 2.1.0. In 2.1.0 an edit
 value must contain at least one character. Spaces count. Use delete to
 remove a selection.
 
