@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## VS Code 1.3.0
 
 - Support schema 2.1.0 alongside 2.0.0, with optional reviewer names,
   replies and nonempty edit values. See specification 2.2.0.
